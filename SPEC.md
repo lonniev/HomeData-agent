@@ -1,0 +1,265 @@
+# HomeData event spec
+
+`draft` `v1`
+
+How the HomeData agent publishes Apple Home snapshots to Nostr, and how a
+reader asks for a fresh one. This spec belongs to the publisher; readers
+(HomeData-mcp, a FolioSteward peer, any Nostr client) implement it from here.
+
+The agent is monitor-only. It publishes whatever HomeKit makes readable and
+never writes to a device. It does not filter: who may read is decided only by
+the reader allowlist.
+
+## Keys
+
+The agent has its own Nostr key. It is generated on first launch, kept in the
+device's Keychain, and never leaves the device. Its npub is shown in the app
+for copying into readers. One agent install publishes one home.
+
+The **reader allowlist** is a list of npubs kept in the app. A reader is any
+key on it, for example HomeData-mcp's operator npub or a person's own npub.
+Removing a reader stops future snapshots to it. Snapshots it already holds
+stay readable until they expire (see below).
+
+## Event kinds
+
+| Kind | Name | Where it appears |
+|---|---|---|
+| `1059` | Gift wrap ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)) | the only kind on the relays |
+| `13` | Seal (NIP-59) | inside a gift wrap |
+| `4360` | HomeData snapshot | rumor inside a seal, agent → reader |
+| `4361` | HomeData wake | rumor inside a seal, reader → agent |
+
+4360 and 4361 are in the regular range (1000–9999) and are not in the
+[registry of kinds](https://github.com/nostr-protocol/registry-of-kinds) as
+of 2026-12-28. Both are regular, not replaceable: each snapshot is a record
+of one moment, and history is kept by readers. They never appear on a relay
+in the clear, so relays see only kind 1059.
+
+## Encryption
+
+Every event follows NIP-59 exactly:
+
+1. Build the **rumor**: an unsigned event (kind 4360 or 4361) with
+   `pubkey` set to the author and `id` computed as in NIP-01.
+2. **Seal** it: kind 13, signed by the author, `content` = the rumor
+   encrypted with [NIP-44](https://github.com/nostr-protocol/nips/blob/master/44.md) v2
+   from the author to the recipient, `tags` empty.
+3. **Gift-wrap** the seal: kind 1059, signed by a fresh random key,
+   `content` = the seal NIP-44-encrypted to the recipient.
+
+The agent wraps each snapshot once per allowlisted reader. A reader accepts
+a rumor only when the seal's signature verifies and the seal's `pubkey`
+equals the rumor's `pubkey` and the agent npub it was given.
+
+### Gift-wrap tags
+
+| Tag | Value |
+|---|---|
+| `p` | the recipient's hex pubkey |
+| `expiration` | [NIP-40](https://github.com/nostr-protocol/nips/blob/master/40.md): snapshot time + 5 days; wake time + 60 seconds |
+
+NIP-59 backdates the wrap's `created_at` by up to two days, so readers
+subscribe with `since` two days earlier than they need and take the real time
+from the rumor.
+
+## Relays
+
+The agent publishes to a relay set configured in the app, and publishes that
+set as its [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)
+kind 10002 list, so a reader can find the relays from the agent's npub alone.
+Readers send wakes to the same relays.
+
+| Who | Subscribes to |
+|---|---|
+| reader | `{"kinds": [1059], "#p": ["<reader pubkey>"]}` |
+| agent | `{"kinds": [1059], "#p": ["<agent pubkey>"]}` |
+
+## Snapshot (kind 4360)
+
+The agent publishes a full snapshot every 5 minutes (configurable in the
+app) and once for each wake. A snapshot is the whole home, not a delta, so
+any one snapshot stands alone.
+
+### Rumor tags
+
+| Tag | Value |
+|---|---|
+| `v` | spec major version, `"1"` |
+| `part` | `["part", "<n>", "<of>"]`, 1-based |
+| `wake` | optional, repeated: the id of each wake rumor this snapshot answers |
+
+NIP-44 caps a plaintext at 65,535 bytes. When a home's snapshot will not fit
+in one wrap, the agent splits `devices` across parts that share one
+`snapshot_id` and `taken_at`. Each part is valid on its own.
+
+### Content
+
+`content` is JSON. It extends FieldData's vendor-neutral reading
+(`fielddata_mcp/readings.py`) with the device facts HomeKit adds.
+Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `v` | int | spec major version (`1`) |
+| `snapshot_id` | uuid4 | one per snapshot, shared by its parts |
+| `taken_at` | time | when the agent assembled the snapshot |
+| `home` | string | the HomeKit home's name |
+| `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
+| `devices` | array | one entry per HomeKit accessory, below |
+
+A **device**:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `device_id` | uuid5 | stable id, below |
+| `accessory` | string | `HMAccessory.name` |
+| `room` | string | `HMAccessory.room.name` |
+| `manufacturer`, `model` | string \| null | from the accessory |
+| `category` | string | `HMAccessoryCategory.categoryType` (a HAP UUID) |
+| `reachable` | bool | `HMAccessory.isReachable` |
+| `battery` | object \| null | from the Battery service: `level` (%), `low` (bool), `charging` (bool \| null); `null` when there is none |
+| `readings` | array | every readable characteristic of every other service, below |
+
+A **reading** is one readable HomeKit characteristic, handled generically:
+the agent keeps no table of characteristic types, so a new sensor type
+appears without an app update.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `service` | string | the service's name |
+| `service_type` | string | `HMService.serviceType` (HAP UUID) |
+| `characteristic_type` | string | `HMCharacteristic.characteristicType` (HAP UUID); readers map it to a meaning |
+| `name` | string | `localizedDescription`, for people only; never a key |
+| `value` | number \| bool \| string \| null | the last value HomeKit gave; discrete states (contact, occupancy, lock state…) are their HAP integer |
+| `format` | string | `HMCharacteristicMetadata.format` (`bool`, `uint8`, `float`, `string`…) |
+| `unit` | string \| null | from the metadata: `°C`, `°F`, `%`, `deg`, `lx`, `s`, `µg/m³`, `ppm`; `null` when unitless |
+| `observed_at` | time | when the agent last received this value from HomeKit |
+
+The Accessory Information service becomes the device's own fields (its
+serial number is not published), and the Battery service becomes `battery`.
+Write-only characteristics have no value and are not readings.
+
+### device_id
+
+Like FieldData's `station_id`, a device id is a uuid5 so the same
+accessory always has the same id:
+
+```
+namespace = fea8924a-0e53-4e8d-a915-f8255385ddcf   # HomeData devices, fixed forever
+name      = "homekit:" + HMAccessory.uniqueIdentifier   # lowercase, hyphenated
+device_id = uuid5(namespace, name)
+```
+
+Removing and re-adding an accessory in Apple Home gives it a new
+`uniqueIdentifier`, and so a new `device_id`.
+
+## Wake (kind 4361)
+
+Modeled on ChartRemotely's push-wake: a wake means "publish now", never "do
+this", and carries nothing else.
+
+A reader builds a kind 4361 rumor with empty `content` and the tag
+`["v", "1"]`, seals it, and gift-wraps it to the agent's pubkey with an
+`expiration` 60 seconds out.
+
+The agent accepts a wake only when:
+
+1. the seal's signature verifies and its `pubkey` equals the rumor's;
+2. that pubkey is on the reader allowlist;
+3. the rumor's kind is 4361 and its `created_at` is within the last 60 seconds.
+
+Anything else is dropped without a reply. For accepted wakes the agent
+publishes one fresh snapshot to every reader, tagged `wake` with the ids of
+all the wakes it answers; wakes that arrive while a snapshot is being built
+are answered by that snapshot.
+
+ChartRemotely's wake is a public kind 30078 signed by its operator. Here the
+waker is a reader, and a public wake would show which npubs read which home,
+so the wake is gift-wrapped like the snapshot. The agent then needs a single
+subscription.
+
+## Versioning
+
+`v` is the spec's major version, in the rumor tag and in the content.
+Adding fields does not change it; readers ignore what they do not know. A
+change that breaks readers raises it, and the agent then publishes the new
+version only. A reader skips a `v` it does not support. Kinds 4360 and
+4361 do not change between versions.
+
+## Example
+
+A snapshot rumor, before sealing (ids and keys shortened):
+
+```json
+{
+  "kind": 4360,
+  "pubkey": "6f1c…agent",
+  "created_at": 1798500000,
+  "tags": [["v", "1"], ["part", "1", "1"], ["wake", "9b2e…"]],
+  "content": "<the JSON below, as a string>",
+  "id": "c41d…"
+}
+```
+
+```json
+{
+  "v": 1,
+  "snapshot_id": "d2ef82e2-345a-4b30-936b-4d558a6e4659",
+  "taken_at": "2026-12-28T23:20:00Z",
+  "home": "Farmhouse",
+  "agent": {"version": "0.1.0", "platform": "macCatalyst"},
+  "devices": [
+    {
+      "device_id": "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc",
+      "accessory": "Mudroom Sensor",
+      "room": "Mudroom",
+      "manufacturer": "Eve Systems",
+      "model": "Eve Room",
+      "category": "00000004-0000-1000-8000-0026BB765291",
+      "reachable": true,
+      "battery": {"level": 82, "low": false, "charging": null},
+      "readings": [
+        {"service": "Temperature", "service_type": "0000008A-0000-1000-8000-0026BB765291",
+         "characteristic_type": "00000011-0000-1000-8000-0026BB765291", "name": "Current Temperature",
+         "value": 18.4, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
+        {"service": "Humidity", "service_type": "00000082-0000-1000-8000-0026BB765291",
+         "characteristic_type": "00000010-0000-1000-8000-0026BB765291", "name": "Current Relative Humidity",
+         "value": 41, "format": "float", "unit": "%", "observed_at": "2026-12-28T23:19:41Z"}
+      ]
+    },
+    {
+      "device_id": "147663f1-9fd0-540c-8600-db34fc9710be",
+      "accessory": "Barn Door",
+      "room": "Barn",
+      "manufacturer": "Aqara",
+      "model": "P2 Door and Window Sensor",
+      "category": "0000000A-0000-1000-8000-0026BB765291",
+      "reachable": false,
+      "battery": {"level": 9, "low": true, "charging": null},
+      "readings": [
+        {"service": "Barn Door", "service_type": "00000080-0000-1000-8000-0026BB765291",
+         "characteristic_type": "0000006A-0000-1000-8000-0026BB765291", "name": "Contact Sensor State",
+         "value": 1, "format": "uint8", "unit": null, "observed_at": "2026-12-28T21:02:13Z"}
+      ]
+    }
+  ]
+}
+```
+
+The two device ids are `uuid5(fea8924a-…, "homekit:3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")`
+and `uuid5(fea8924a-…, "homekit:a1c4e9d2-5f37-4b18-8e6a-2c9b7d0f4e13")`.
+
+On the relays, each reader receives its own wrap:
+
+```json
+{
+  "kind": 1059,
+  "pubkey": "<one-time random key>",
+  "created_at": 1798391234,
+  "tags": [["p", "<reader pubkey>"], ["expiration", "1798932000"]],
+  "content": "<NIP-44: the kind 13 seal, whose content is NIP-44: the rumor>",
+  "id": "…",
+  "sig": "…"
+}
+```
