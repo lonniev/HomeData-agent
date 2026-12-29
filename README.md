@@ -31,7 +31,8 @@ relays, and keeps the agent's key in the Keychain.
 
 1. Open `HomeData.xcodeproj` in Xcode 26 or later. Xcode fetches the Swift
    packages on first open.
-2. The target signs automatically on the Tollbooth DPYC™ team (`JHPQNMW73Z`).
+2. Debug signs automatically on the Tollbooth DPYC™ team (`JHPQNMW73Z`); Release
+   signs for the App Store (see below).
    The HomeKit capability needs an Apple developer team: HomeKit will not run
    unsigned, and a personal team must have HomeKit enabled for the bundle id
    `com.tollbooth.dpyc.HomeData`.
@@ -53,3 +54,16 @@ Catalyst, Debug and Release, without signing, and runs the package tests on
 macOS. Unsigned builds don't carry the HomeKit entitlement, so CI cannot show
 that HomeKit grants access. That takes a signed run on a real Mac or iPad.
 
+## Shipping to TestFlight
+
+HomeKit only works in App Store or TestFlight builds, so TestFlight is how the
+app reaches a real iPad or Mac. The workflows and `scripts/` helpers are
+duplicated from tollbooth-pricing-studio.
+
+- `provision-capabilities.yml` (run by hand): registers the App ID if needed,
+  enables HomeKit, and recreates the `HomeData AppStore` and
+  `HomeData Mac AppStore` profiles. Run it again after any entitlement change.
+- `testflight.yml` (each push to main that touches the app, or by hand):
+  archives, signs, and uploads the iPadOS build, plus the Mac Catalyst build
+  when the `MAC_INSTALLER_CERT_P12_BASE64` secret exists. The build number is
+  the workflow run number.
