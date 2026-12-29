@@ -9,8 +9,6 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     var onHomesChange: () -> Void = {}
 
     private let manager = HMHomeManager()
-    /// When each characteristic's current value last arrived from HomeKit.
-    private var observedAt: [UUID: Date] = [:]
 
     override init() {
         super.init()
@@ -26,36 +24,37 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
         MainActor.assumeIsolated { onHomesChange() }
     }
 
-    /// Reads every readable characteristic now, then assembles the snapshot.
+    /// Reads every readable characteristic now and assembles the snapshot from
+    /// whatever answered within the read deadline, so a flaky accessory never
+    /// holds up the snapshot, the publish timer or a wake.
     func snapshot(owners: [String]) async -> Snapshot? {
         guard let home else { return nil }
-        await refresh(home)
+        let answered = await read(home)
         let info = Bundle.main.infoDictionary
         let agent = AgentInfo(version: info?["CFBundleShortVersionString"] as? String ?? "",
                               platform: ProcessInfo.processInfo.isMacCatalystApp ? "macCatalyst" : "iPadOS")
         return Snapshot(takenAt: Date(), home: home.name, owners: owners, agent: agent,
-                        devices: home.accessories.map(device))
+                        devices: home.accessories.map { device($0, answered) })
     }
 
-    /// Asks every accessory for its readable values at once and notes when each
-    /// one answers. An unreachable accessory's values keep their last time.
-    private func refresh(_ home: HMHome) async {
+    /// Asks every readable characteristic for its value at once and returns when
+    /// each one that answered within the deadline did, keyed by characteristic.
+    private func read(_ home: HMHome) async -> [UUID: Date] {
         let readable = home.accessories.flatMap(\.services).flatMap(\.characteristics).filter(\.isReadable)
-        await withTaskGroup(of: Void.self) { group in
-            for characteristic in readable {
-                group.addTask { @MainActor in
-                    if (try? await characteristic.readValue()) != nil {
-                        self.observedAt[characteristic.uniqueIdentifier] = Date()
-                    }
-                }
-            }
+        let byID = Dictionary(readable.map { ($0.uniqueIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+        return await BoundedReads.run(Set(byID.keys), deadline: HomeDataSpec.readDeadline) { @MainActor id in
+            guard let characteristic = byID[id], (try? await characteristic.readValue()) != nil else { return nil }
+            return Date()
         }
     }
 
-    private func device(_ accessory: HMAccessory) -> Device {
+    /// An accessory none of whose reads answered goes out unreachable, with
+    /// nothing read; otherwise it carries what answered.
+    private func device(_ accessory: HMAccessory, _ answered: [UUID: Date]) -> Device {
         let services = accessory.services
         let measured = services.filter { ![HMServiceTypeAccessoryInformation, HMServiceTypeBattery].contains($0.serviceType) }
-        return Device(
+        let heard = services.flatMap(\.characteristics).contains { answered[$0.uniqueIdentifier] != nil }
+        let device = Device(
             deviceID: DeviceID.forAccessory(accessory.uniqueIdentifier),
             accessory: accessory.name,
             room: accessory.room?.name ?? "",
@@ -63,25 +62,30 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
             model: accessory.model,
             category: accessory.category.categoryType,
             reachable: accessory.isReachable,
-            battery: services.first { $0.serviceType == HMServiceTypeBattery }.map(battery),
-            readings: measured.flatMap(readings)
+            battery: services.first { $0.serviceType == HMServiceTypeBattery }.map { battery($0, answered) },
+            readings: measured.flatMap { readings($0, answered) }
         )
+        return heard ? device : device.unanswered
     }
 
-    private func battery(_ service: HMService) -> Battery {
+    /// The Battery service's values that answered this time.
+    private func battery(_ service: HMService, _ answered: [UUID: Date]) -> Battery {
         func value(_ type: String) -> Int? {
-            (service.characteristics.first { $0.characteristicType == type }?.value as? NSNumber)?.intValue
+            guard let characteristic = service.characteristics.first(where: { $0.characteristicType == type }),
+                  answered[characteristic.uniqueIdentifier] != nil else { return nil }
+            return (characteristic.value as? NSNumber)?.intValue
         }
         return Battery(level: value(HMCharacteristicTypeBatteryLevel),
                        statusLowBattery: value(HMCharacteristicTypeStatusLowBattery),
                        chargingState: value(HMCharacteristicTypeChargingState))
     }
 
-    /// Every readable characteristic HomeKit has given a value. One that has
-    /// never answered has no value and no time to report, so it waits until it does.
-    private func readings(_ service: HMService) -> [Reading] {
-        service.characteristics.filter(\.isReadable).compactMap { characteristic in
-            guard let observed = observedAt[characteristic.uniqueIdentifier] else { return nil }
+    /// Every characteristic that answered this time, stamped with when it did.
+    /// One that failed or missed the deadline is left out rather than sent with
+    /// an old value.
+    private func readings(_ service: HMService, _ answered: [UUID: Date]) -> [Reading] {
+        service.characteristics.compactMap { characteristic in
+            guard let observed = answered[characteristic.uniqueIdentifier] else { return nil }
             let format = characteristic.metadata?.format ?? ""
             return Reading(
                 service: service.name,

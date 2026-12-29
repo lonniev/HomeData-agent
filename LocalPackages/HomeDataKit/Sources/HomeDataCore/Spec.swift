@@ -15,6 +15,9 @@ public enum HomeDataSpec {
     public static let snapshotLifetime: TimeInterval = 5 * 24 * 60 * 60
     /// A wake counts only while younger than this, and its wrap expires after it.
     public static let wakeLifetime: TimeInterval = 60
+    /// How long a snapshot waits on its HomeKit reads (SPEC.md, "Reads"). An
+    /// accessory that has not answered by then goes out unreachable.
+    public static let readDeadline: Duration = .seconds(4)
     /// The app's publish interval until the owner changes it.
     public static let defaultPublishInterval: TimeInterval = 5 * 60
 

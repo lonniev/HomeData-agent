@@ -88,6 +88,19 @@ public struct Device: Codable, Equatable, Sendable {
     }
 }
 
+extension Device {
+    /// The device as sent when none of its reads answered by the deadline:
+    /// unreachable, with no battery and no readings, since nothing was heard
+    /// from it this time (SPEC.md, "Reads").
+    public var unanswered: Device {
+        var device = self
+        device.reachable = false
+        device.battery = nil
+        device.readings = []
+        return device
+    }
+}
+
 /// The accessory's Battery service.
 public struct Battery: Codable, Equatable, Sendable {
     public var level: Int?
