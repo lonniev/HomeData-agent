@@ -54,6 +54,23 @@ public struct PublisherChoice: Codable, Equatable, Sendable {
     }
 }
 
+/// How far a Mac running the agent holds off sleep (SPEC.md, "One publisher
+/// per Home"). A sleeping Mac runs no apps, so a publishing Mac keeps itself
+/// awake unless the patron turned that off.
+public enum MacWakefulness: Equatable, Sendable {
+    /// Standing by: nothing is held.
+    case off
+    /// App Nap is held off, but the Mac may still sleep when idle.
+    case appAwake
+    /// Idle system sleep is held off too. The display may still sleep.
+    case systemAwake
+
+    public static func of(publishing: Bool, keepAwake: Bool) -> MacWakefulness {
+        guard publishing else { return .off }
+        return keepAwake ? .systemAwake : .appAwake
+    }
+}
+
 /// Which device publishes a Home. Pure, so every device that knows the same
 /// announcements and choice elects the same publisher.
 public enum PublisherElection {

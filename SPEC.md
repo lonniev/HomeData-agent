@@ -244,6 +244,13 @@ storage as the synced settings:
    over is a choice like any other, made by hand, so publishing never flaps
    between devices.
 
+A sleeping Mac runs no apps, so while a Mac publishes it holds off idle
+system sleep (the display may still sleep), unless the patron turns "Keep
+this Mac awake while publishing" off; then it holds off only App Nap. That
+setting stays on the Mac. A standing-by Mac holds off nothing. Closing a
+laptop's lid or choosing Sleep still sleeps the Mac, and it publishes
+nothing until it wakes.
+
 Until a new device's first announcement reaches the others, two of them may
 briefly both publish. Readers lose nothing: they group snapshots by
 `home.id`, which every agent on the Apple ID shares, so a change of

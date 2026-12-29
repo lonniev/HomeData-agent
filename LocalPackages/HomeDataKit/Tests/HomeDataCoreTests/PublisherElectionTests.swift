@@ -10,6 +10,16 @@ final class PublisherElectionTests: XCTestCase {
         AgentDevice(id: id, name: id, kind: kind, homeIDs: homes ?? [home], lastSeen: now.addingTimeInterval(-ago))
     }
 
+    func testAPublishingMacStaysAwakeUnlessThePatronTurnedItOff() {
+        XCTAssertEqual(MacWakefulness.of(publishing: true, keepAwake: true), .systemAwake)
+        XCTAssertEqual(MacWakefulness.of(publishing: true, keepAwake: false), .appAwake)
+    }
+
+    func testAMacStandingByHoldsNothing() {
+        XCTAssertEqual(MacWakefulness.of(publishing: false, keepAwake: true), .off)
+        XCTAssertEqual(MacWakefulness.of(publishing: false, keepAwake: false), .off)
+    }
+
     func testAutoPicksTheMacOverAnIPadWithASmallerID() {
         let devices = [device("a-ipad", .iPad), device("z-mac", .mac)]
         XCTAssertEqual(PublisherElection.publisher(ofHome: home, devices: devices, choice: nil), "z-mac")

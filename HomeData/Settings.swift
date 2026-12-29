@@ -33,11 +33,14 @@ struct Settings: Codable, Equatable {
     var agentNip05 = ""
     /// Sensors the homeowner leaves out of snapshots.
     var selection = DeviceSelection()
+    /// Mac only: hold off idle system sleep while this Mac publishes. On this
+    /// device only, since it is about this Mac.
+    var keepMacAwake = true
 
     private static let key = "settings"
 
     private enum CodingKeys: String, CodingKey {
-        case owners, readers, relays, publishInterval, agentNip05, selection
+        case owners, readers, relays, publishInterval, agentNip05, selection, keepMacAwake
     }
 
     init() {}
@@ -54,6 +57,7 @@ struct Settings: Codable, Equatable {
         publishInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .publishInterval) ?? defaults.publishInterval
         agentNip05 = try c.decodeIfPresent(String.self, forKey: .agentNip05) ?? ""
         selection = try c.decodeIfPresent(DeviceSelection.self, forKey: .selection) ?? DeviceSelection()
+        keepMacAwake = try c.decodeIfPresent(Bool.self, forKey: .keepMacAwake) ?? defaults.keepMacAwake
     }
 
     private static func entries(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> [KeyEntry] {

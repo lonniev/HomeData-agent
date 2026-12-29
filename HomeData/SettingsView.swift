@@ -121,6 +121,12 @@ private struct PublisherSection: View {
                 }
             }
             #if targetEnvironment(macCatalyst)
+            Toggle(isOn: Binding(get: { agent.settings.keepMacAwake }, set: { agent.settings.keepMacAwake = $0 })) {
+                HStack {
+                    Text("Keep this Mac awake while publishing")
+                    InfoTip("While this Mac publishes, it won't go to sleep when idle; the display can still sleep. Closing a MacBook's lid or choosing Apple menu › Sleep still puts it to sleep, and publishing stops until it wakes.")
+                }
+            }
             OpenAtLoginToggle()
             #endif
         } header: {
@@ -132,6 +138,26 @@ private struct PublisherSection: View {
 }
 
 #if targetEnvironment(macCatalyst)
+/// A small (i) that shows a note in a popover, beside a setting's label.
+private struct InfoTip: View {
+    let text: String
+    @State private var showing = false
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Button { showing = true } label: { Image(systemName: "info.circle") }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("About this setting")
+            .popover(isPresented: $showing) {
+                Text(text).font(.callout).padding().frame(idealWidth: 300)
+                    .presentationCompactAdaptation(.popover)
+            }
+    }
+}
+
 /// Opens HomeData when the patron logs in to this Mac, so its publishing
 /// survives a restart.
 private struct OpenAtLoginToggle: View {

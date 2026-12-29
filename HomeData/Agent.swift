@@ -56,6 +56,7 @@ final class Agent {
             } else if settings.agentNip05 != oldValue.agentNip05 {
                 publishProfile()
             }
+            if settings.keepMacAwake != oldValue.keepMacAwake, isPublisher { restart() }
         }
     }
 
@@ -266,11 +267,9 @@ final class Agent {
 
     private func run(_ keys: Keys) async {
         #if targetEnvironment(macCatalyst)
-        // Keeps App Nap from stretching the publish timer while the window is
-        // hidden or closed. The Mac may still sleep when idle.
-        let activity = ProcessInfo.processInfo.beginActivity(
-            options: .userInitiatedAllowingIdleSystemSleep, reason: "Publishing HomeData snapshots on schedule")
-        defer { ProcessInfo.processInfo.endActivity(activity) }
+        // Held only while this loop publishes, so standing by releases it.
+        let activity = Self.holdAwake(MacWakefulness.of(publishing: isPublisher, keepAwake: settings.keepMacAwake))
+        defer { activity.map(ProcessInfo.processInfo.endActivity) }
         #endif
         var listener: Task<Void, Never>?
         var ownLink: RelayLink?
@@ -300,6 +299,21 @@ final class Agent {
         await ownLink?.close()
         if handingOver { restart() }
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// Keeps App Nap from stretching the publish timer while the window is
+    /// hidden or closed, and with `.systemAwake` keeps the Mac from idle
+    /// sleep too, since a sleeping Mac publishes nothing.
+    private static func holdAwake(_ wakefulness: MacWakefulness) -> NSObjectProtocol? {
+        let options: ProcessInfo.ActivityOptions
+        switch wakefulness {
+        case .off: return nil
+        case .appAwake: options = .userInitiatedAllowingIdleSystemSleep
+        case .systemAwake: options = .userInitiated
+        }
+        return ProcessInfo.processInfo.beginActivity(options: options, reason: "Publishing HomeData snapshots on schedule")
+    }
+    #endif
 
     private func receive(_ wrap: Event, _ keys: Keys) {
         let allowlist = Set(readerKeys.map { $0.toHex() })
