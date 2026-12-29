@@ -60,7 +60,7 @@ extension HomeReader {
     func identity(of deviceID: String) async -> DeviceIdentity? {
         guard let home, let accessory = accessory(deviceID) else { return nil }
         let info = accessory.services.first { $0.serviceType == HMServiceTypeAccessoryInformation }
-        let readable = (info?.characteristics ?? []).filter(.isReadable)
+        let readable = ((info?.characteristics ?? nil) ?? []).filter { $0.isReadable }
         let byID = Dictionary(readable.map { ($0.uniqueIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
         let answered = await BoundedReads.run(Set(byID.keys), deadline: HomeDataSpec.readDeadline) { @MainActor id in
             guard let characteristic = byID[id], (try? await characteristic.readValue()) != nil else { return nil }
@@ -155,7 +155,7 @@ extension HomeReader {
     }
 
     private func characteristics(_ accessory: HMAccessory) -> [HMCharacteristic] {
-        accessory.services.flatMap(.characteristics)
+        accessory.services.flatMap { $0.characteristics ?? [] }
     }
 
     private func candidates(_ accessory: HMAccessory) -> [DeviceControls.Candidate] {
