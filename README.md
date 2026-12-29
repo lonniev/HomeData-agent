@@ -31,7 +31,7 @@ relays, and keeps the agent's key in the Keychain.
 
 1. Open `HomeData.xcodeproj` in Xcode 26 or later. Xcode fetches the Swift
    packages on first open.
-2. The target signs automatically on the Tollbooth DPYC team (`JHPQNMW73Z`).
+2. The target signs automatically on the Tollbooth DPYC™ team (`JHPQNMW73Z`).
    The HomeKit capability needs an Apple developer team: HomeKit will not run
    unsigned, and a personal team must have HomeKit enabled for the bundle id
    `com.tollbooth.dpyc.HomeData`.
