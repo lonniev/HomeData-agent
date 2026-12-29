@@ -8,14 +8,14 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var v: Int
     public var snapshotID: String
     public var takenAt: Date
-    public var home: String
+    public var home: HomeRef
     /// Hex pubkeys of the home's owners, at least one. Readers that serve
     /// snapshots to others serve them only to these.
     public var owners: [String]
     public var agent: AgentInfo
     public var devices: [Device]
 
-    public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: String, owners: [String],
+    public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: HomeRef, owners: [String],
                 agent: AgentInfo, devices: [Device]) {
         self.v = HomeDataSpec.version
         self.snapshotID = snapshotID

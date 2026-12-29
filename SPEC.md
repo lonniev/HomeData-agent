@@ -17,7 +17,11 @@ reader allowlist.
 
 The agent has its own Nostr key. It is generated on first launch, kept in the
 device's Keychain, and never leaves the device. Its npub is shown in the app
-for copying into readers. One agent install publishes one home.
+for copying into readers. A home is a HomeKit home, not an app install.
+Each agent install publishes one, the first one HomeKit lists. Several
+devices (a Mac and an iPad, for example) can publish snapshots for the same
+home. Each snapshot names that home in `home` (below), and agents on one
+Apple ID give it the same `home.id` (see Home id).
 
 The **reader allowlist** is a list of npubs kept in the app. A reader is any
 key on it, for example HomeData-mcp's operator npub or a person's own npub.
@@ -28,6 +32,12 @@ The **owners** are the patron npubs who own the home, also kept in the app,
 at least one. Every snapshot names them (`owners`, below), so a reader that
 serves snapshots to others knows whom this home belongs to. An owner need not
 be a reader, and a reader need not be an owner.
+
+The owners, the readers and the publish interval sync through iCloud
+key-value storage to the patron's other devices running the app on the same
+Apple ID: set on one device, edit on any. The last write to each setting
+wins, so a removal on one device sticks on all of them. The agent key never
+syncs: each device keeps its own agent identity.
 
 ## Event kinds
 
@@ -123,10 +133,13 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `v` | int | spec major version (`1`) |
 | `snapshot_id` | uuid4 | one per snapshot, shared by its parts |
 | `taken_at` | time | when the agent assembled the snapshot |
-| `home` | string | the HomeKit home's name |
+| `home` | object | `{id, name}` for the HomeKit home this snapshot is about. `id` is the HomeData home id (see Home id), an opaque UUID string: readers compare it exactly and never parse it. `name` is `HMHome.name` |
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
 | `devices` | array | one entry per HomeKit accessory the homeowner included, below |
+
+Older snapshots may carry `home` as a string (the name only). Readers
+accept both forms and treat a string as `{"id": null, "name": <the string>}`.
 
 The snapshot carries only devices the homeowner included; excluded devices and devices in excluded rooms are left out entirely.
 
@@ -177,10 +190,29 @@ has answered:
 - Late answers are ignored; the next snapshot reads again. The publish timer
   and wake answers therefore never wait more than the deadline on HomeKit.
 
+### Home id
+
+`HMHome.uniqueIdentifier` cannot name a Home across devices: HomeKit gives
+every object a different `uniqueIdentifier` on each device, for privacy, and
+it is not synced. So the agent mints its own id:
+
+1. The first agent to see a Home mints a uuid4 and shares it through iCloud
+   key-value storage, keyed by the Home's name. Apple Home syncs a Home's
+   name to every device of the Apple ID, so every agent there finds the
+   same key.
+2. Every other agent on that Apple ID adopts the shared id for the name.
+3. If two agents mint for the same name before they hear of each other, the
+   lexicographically smallest id wins, and both settle on it.
+4. Each agent also remembers, on its own device, which id it gave each
+   `HMHome.uniqueIdentifier`, so renaming a Home keeps its id.
+
+The id is shared only among devices on one Apple ID. A household member
+who publishes the same Home from another Apple ID gets a different id.
+
 ### device_id
 
 Like FieldData's `station_id`, a device id is a uuid5 so the same
-accessory always has the same id:
+accessory always has the same id from one agent:
 
 ```
 namespace = fea8924a-0e53-4e8d-a915-f8255385ddcf   # HomeData devices, fixed forever
@@ -190,6 +222,12 @@ device_id = uuid5(namespace, name)
 
 Removing and re-adding an accessory in Apple Home gives it a new
 `uniqueIdentifier`, and so a new `device_id`.
+
+`HMAccessory.uniqueIdentifier` is per device, like every HomeKit
+identifier, so two agents publishing the same Home give the same accessory
+different `device_id`s. A reader that combines agents' snapshots of one
+Home matches devices across agents by `accessory` and `room`, not by
+`device_id`.
 
 ## Wake (kind 4361)
 
@@ -229,6 +267,9 @@ subscription.
   peer) gives a home's snapshots only to a caller whose npub is in that
   snapshot's `owners`. The list is inside the rumor, and the seal proves the
   agent wrote it, so it needs no other source of truth.
+- Snapshots that carry the same `home.id` are one home, even when several
+  agents published them. Different `home.id` values stay separate, even from
+  one agent. A snapshot with no `home.id` is grouped by the agent npub.
 
 ## Versioning
 
@@ -258,7 +299,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "v": 1,
   "snapshot_id": "d2ef82e2-345a-4b30-936b-4d558a6e4659",
   "taken_at": "2026-12-28T23:20:00Z",
-  "home": "Farmhouse",
+  "home": {"id": "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", "name": "Farmhouse"},
   "owners": ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"],
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
   "devices": [

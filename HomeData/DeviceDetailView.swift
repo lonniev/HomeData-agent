@@ -14,7 +14,6 @@ struct DeviceDetailView: View {
     @State private var isOn = false
     @State private var busy = false
     @State private var message: String?
-    @State private var copied: String?
     @State private var identifySent = false
 
     private var deviceID: String { placed.device.deviceID }
@@ -51,28 +50,28 @@ struct DeviceDetailView: View {
 
     private func identitySection(_ id: DeviceIdentity) -> some View {
         Section("Identity") {
-            row("Name", id.name)
-            row("Room", id.room.isEmpty ? "No room" : id.room)
-            row("Category", id.category)
-            row("Manufacturer", id.manufacturer)
-            row("Model", id.model)
-            row("Serial", id.serialNumber)
-            row("Firmware", id.firmware)
-            row("Hardware", id.hardware)
-            row("Reachable", id.reachable ? "Yes" : "No")
-            row("Bridged", id.bridged ? (id.bridge.map { "Yes, via \($0)" } ?? "Yes") : "No")
-            row("HomeKit ID", id.uniqueIdentifier, copy: true)
-            row("Device ID", id.deviceID, copy: true)
+            ValueRow("Name", id.name)
+            ValueRow("Room", id.room.isEmpty ? "No room" : id.room)
+            ValueRow("Category", id.category)
+            ValueRow("Manufacturer", id.manufacturer)
+            ValueRow("Model", id.model)
+            ValueRow("Serial", id.serialNumber)
+            ValueRow("Firmware", id.firmware)
+            ValueRow("Hardware", id.hardware)
+            ValueRow("Reachable", id.reachable ? "Yes" : "No")
+            ValueRow("Bridged", id.bridged ? (id.bridge.map { "Yes, via \($0)" } ?? "Yes") : "No")
+            ValueRow("HomeKit ID", id.uniqueIdentifier, copy: true)
+            ValueRow("Device ID", id.deviceID, copy: true)
         }
     }
 
     private func networkSection(_ id: DeviceIdentity) -> some View {
         Section("Network") {
             if let node = id.matterNodeID {
-                row("Matter node", String(node), copy: true)
+                ValueRow("Matter node", String(node), copy: true)
             }
-            row("IP address", "Not available from HomeKit")
-            row("MAC address", "Not available from HomeKit")
+            ValueRow("IP address", "Not available from HomeKit")
+            ValueRow("MAC address", "Not available from HomeKit")
         }
     }
 
@@ -122,28 +121,6 @@ struct DeviceDetailView: View {
         }
     }
 
-    private func row(_ label: String, _ value: String?, copy: Bool = false) -> some View {
-        LabeledContent(label) {
-            HStack(spacing: 8) {
-                Text(value ?? "—")
-                    .font(copy ? .callout.monospaced() : .callout)
-                    .foregroundStyle(value == nil ? .secondary : .primary)
-                    .multilineTextAlignment(.trailing)
-                    .textSelection(.enabled)
-                if copy, let value {
-                    Button {
-                        UIPasteboard.general.string = value
-                        copied = label
-                    } label: {
-                        Image(systemName: copied == label ? "checkmark" : "doc.on.doc")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Copy \(label)")
-                }
-            }
-        }
-    }
-
     private func load() async {
         identity = await agent.identity(of: deviceID)
         missing = identity == nil
@@ -179,6 +156,43 @@ struct DeviceDetailView: View {
                 message = (error as? ControlFailure)?.message ?? ControlFailure.failed.message
             }
             busy = false
+        }
+    }
+}
+
+/// A labeled value, monospaced with a copy button when it is an identifier
+/// worth comparing or pasting elsewhere; "—" when there is none.
+struct ValueRow: View {
+    let label: String
+    let value: String?
+    let copy: Bool
+    @State private var copied = false
+
+    init(_ label: String, _ value: String?, copy: Bool = false) {
+        self.label = label
+        self.value = value
+        self.copy = copy
+    }
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack(spacing: 8) {
+                Text(value ?? "—")
+                    .font(copy ? .callout.monospaced() : .callout)
+                    .foregroundStyle(value == nil ? .secondary : .primary)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+                if copy, let value {
+                    Button {
+                        UIPasteboard.general.string = value
+                        copied = true
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Copy \(label)")
+                }
+            }
         }
     }
 }

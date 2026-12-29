@@ -21,6 +21,12 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
 
     var hasHome: Bool { home != nil }
 
+    /// The published Home's name and `HMHome.uniqueIdentifier`, which differs
+    /// on each device (SPEC.md, "Home id").
+    var homeIdentity: (name: String, homeKitID: String)? {
+        home.map { ($0.name, $0.uniqueIdentifier.uuidString.lowercased()) }
+    }
+
     nonisolated func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
         MainActor.assumeIsolated { onHomesChange() }
     }
@@ -30,7 +36,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     /// holds up the snapshot, the publish timer or a wake.
     /// The snapshot with every device, and each device with its room's id, so
     /// the caller can leave out the devices the homeowner excluded.
-    func snapshot(owners: [String]) async -> (snapshot: Snapshot, devices: [PlacedDevice])? {
+    func snapshot(of ref: HomeRef, owners: [String]) async -> (snapshot: Snapshot, devices: [PlacedDevice])? {
         guard let home else { return nil }
         let answered = await read(home)
         let info = Bundle.main.infoDictionary
@@ -39,7 +45,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
         let placed = home.accessories.map {
             PlacedDevice(device: device($0, answered), roomID: $0.room?.uniqueIdentifier.uuidString.lowercased())
         }
-        let snapshot = Snapshot(takenAt: Date(), home: home.name, owners: owners, agent: agent,
+        let snapshot = Snapshot(takenAt: Date(), home: ref, owners: owners, agent: agent,
                                 devices: placed.map(\.device))
         return (snapshot, placed)
     }
