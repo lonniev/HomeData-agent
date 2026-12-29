@@ -41,6 +41,9 @@ final class SpecExampleTests: XCTestCase {
         XCTAssertEqual(snapshot.owners, ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"])
         XCTAssertEqual(snapshot.readers, ["b3c1d8a0e4f2765c9a1b0e3d5f7c2a4b6d8e0f1a3c5b7d9e2f4a6c8b0d1e3f5a"])
         XCTAssertEqual(snapshot.agent, AgentInfo(version: "0.1.0", platform: "macCatalyst"))
+        XCTAssertEqual(snapshot.agentLocation, AgentLocation(lat: 44.3, lon: -72.6, precision: .city,
+                                                             place: "Montpelier, VT",
+                                                             at: Date(timeIntervalSince1970: 1_798_496_467)))
         let barn = snapshot.devices[1]
         XCTAssertFalse(barn.reachable)
         XCTAssertEqual(barn.battery, Battery(level: 9, low: true, charging: nil))

@@ -3,7 +3,8 @@ import Foundation
 /// The content of a kind 4360 rumor (SPEC.md, "Snapshot").
 ///
 /// Optional fields encode as JSON `null` rather than being left out, because
-/// the spec types them `… | null`.
+/// the spec types them `… | null`. The one exception is `agent_location`,
+/// which is absent when the owner does not share it.
 public struct Snapshot: Codable, Equatable, Sendable {
     public var v: Int
     public var snapshotID: String
@@ -16,10 +17,13 @@ public struct Snapshot: Codable, Equatable, Sendable {
     /// A reader that serves snapshots to others may gate on these too.
     public var readers: [String]
     public var agent: AgentInfo
+    /// Where the agent runs, as the owner chose to share it. Left out of the
+    /// JSON entirely when not shared, so older readers see nothing new.
+    public var agentLocation: AgentLocation?
     public var devices: [Device]
 
     public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: HomeRef, owners: [String],
-                readers: [String] = [], agent: AgentInfo, devices: [Device]) {
+                readers: [String] = [], agent: AgentInfo, agentLocation: AgentLocation? = nil, devices: [Device]) {
         self.v = HomeDataSpec.version
         self.snapshotID = snapshotID
         self.takenAt = takenAt
@@ -27,6 +31,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
         self.owners = owners
         self.readers = readers
         self.agent = agent
+        self.agentLocation = agentLocation
         self.devices = devices
     }
 
@@ -34,6 +39,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
         case v, home, owners, readers, agent, devices
         case snapshotID = "snapshot_id"
         case takenAt = "taken_at"
+        case agentLocation = "agent_location"
     }
 }
 
