@@ -179,6 +179,16 @@ waker is a reader, and a public wake would show which npubs read which home,
 so the wake is gift-wrapped like the snapshot. The agent then needs a single
 subscription.
 
+## Reader behavior
+
+- Readers fetch snapshots from the relays on demand, for example when an
+  MCP tool is called. They do not need a standing subscription.
+- A reader that needs live data sends a wake (4361) and then fetches the
+  answering snapshot.
+- The agent publishes only to Nostr relays. It never pushes to a reader's
+  endpoint.
+- History is whatever unexpired wraps the relays hold: up to 5 days.
+
 ## Versioning
 
 `v` is the spec's major version, in the rumor tag and in the content.
