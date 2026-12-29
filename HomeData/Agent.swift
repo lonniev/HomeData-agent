@@ -105,6 +105,21 @@ final class Agent {
         settings.selection.setRoom(roomID, included: included)
     }
 
+    /// A device's identity as HomeKit exposes it, for its detail sheet.
+    func identity(of deviceID: String) async -> DeviceIdentity? {
+        await home.identity(of: deviceID)
+    }
+
+    /// The homeowner's local On/Off toggle. Publishes nothing.
+    func setPower(_ on: Bool, of deviceID: String) async throws(ControlFailure) -> Bool? {
+        try await home.setPower(on, of: deviceID)
+    }
+
+    /// The homeowner's local Identify button. Publishes nothing.
+    func identify(_ deviceID: String) async throws(ControlFailure) {
+        try await home.identify(deviceID)
+    }
+
     /// Reads each relay's connection state for the dashboard.
     func refreshRelays() async {
         relays = await link?.health() ?? settings.relays.map { RelayHealth(url: $0, connected: false) }

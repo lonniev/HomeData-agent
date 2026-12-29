@@ -7,6 +7,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(Agent.self) private var agent
     @State private var showingSettings = false
+    @State private var selected: PlacedDevice?
 
     var body: some View {
         NavigationStack {
@@ -18,7 +19,7 @@ struct ContentView: View {
                             .font(.callout).foregroundStyle(.red)
                     }
                     ForEach(rooms, id: \.key) { room in
-                        RoomSection(room: room)
+                        RoomSection(room: room, selected: $selected)
                     }
                     if agent.devices.isEmpty {
                         ContentUnavailableView("No snapshot yet", systemImage: "sensor",
@@ -36,6 +37,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
+            .sheet(item: $selected) { DeviceDetailView(placed: $0) }
             .task {
                 while !Task.isCancelled {
                     await agent.refreshRelays()
@@ -126,6 +128,7 @@ private struct StatusTile<Content: View>: View {
 private struct RoomSection: View {
     @Environment(Agent.self) private var agent
     let room: Room
+    @Binding var selected: PlacedDevice?
 
     private var roomExcluded: Bool { agent.settings.selection.isRoomExcluded(room.id) }
 
@@ -144,17 +147,19 @@ private struct RoomSection: View {
                 }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                ForEach(room.devices) { DeviceTile(placed: $0) }
+                ForEach(room.devices) { DeviceTile(placed: $0, selected: $selected) }
             }
         }
     }
 }
 
-/// One accessory as a tile. Tap to include or exclude it. Excluded tiles are
-/// dimmed and struck through; unreachable ones are dimmed.
+/// One accessory as a tile. Tap to open its identity and controls; the eye
+/// button includes or excludes it. Excluded tiles are dimmed and struck
+/// through; unreachable ones are dimmed.
 private struct DeviceTile: View {
     @Environment(Agent.self) private var agent
     let placed: PlacedDevice
+    @Binding var selected: PlacedDevice?
 
     private var device: Device { placed.device }
     private var excluded: Bool {
@@ -164,11 +169,11 @@ private struct DeviceTile: View {
 
     var body: some View {
         Button {
-            agent.setDevice(device.deviceID, included: excludedAlone)
+            selected = placed
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Image(systemName: excluded ? "eye.slash" : "sensor")
+                    Image(systemName: "sensor")
                     Spacer()
                     if !device.reachable {
                         Image(systemName: "wifi.slash").foregroundStyle(.secondary)
@@ -190,8 +195,15 @@ private struct DeviceTile: View {
             .opacity(excluded ? 0.4 : (device.reachable ? 1 : 0.6))
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) {
+            IncludeButton(included: !excludedAlone,
+                          label: excludedAlone ? "Include \(device.accessory)" : "Exclude \(device.accessory)") {
+                agent.setDevice(device.deviceID, included: excludedAlone)
+            }
+            .padding(12)
+        }
         .accessibilityLabel("\(device.accessory), \(excluded ? "excluded" : "included")")
-        .accessibilityHint("Toggles whether this device is published")
+        .accessibilityHint("Shows this device's identity and controls")
     }
 
     private func display(_ reading: Reading) -> String {
