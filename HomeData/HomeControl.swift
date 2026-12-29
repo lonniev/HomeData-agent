@@ -100,7 +100,7 @@ extension HomeReader {
             bridged: accessory.isBridged,
             bridge: bridge?.name,
             reachable: accessory.isReachable,
-            matterNodeID: accessory.matterNodeID?.uint64Value,
+            matterNodeID: accessory.matterNodeID,
             hasPowerToggle: power != nil,
             isOn: isOn,
             canIdentify: accessory.supportsIdentify

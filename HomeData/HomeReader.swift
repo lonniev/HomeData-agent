@@ -17,7 +17,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     }
 
     /// One install publishes one home: the first one HomeKit lists.
-    private var home: HMHome? { manager.homes.first }
+    var home: HMHome? { manager.homes.first }
 
     var hasHome: Bool { home != nil }
 

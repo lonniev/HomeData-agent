@@ -160,7 +160,7 @@ struct DeviceDetailView: View {
                 if let confirmed = try await agent.setPower(on, of: deviceID) { isOn = confirmed }
             } catch {
                 isOn = previous
-                message = error.message
+                message = (error as? ControlFailure)?.message ?? ControlFailure.failed.message
             }
             busy = false
         }
@@ -176,7 +176,7 @@ struct DeviceDetailView: View {
                 identifySent = true
                 message = nil
             } catch {
-                message = error.message
+                message = (error as? ControlFailure)?.message ?? ControlFailure.failed.message
             }
             busy = false
         }
