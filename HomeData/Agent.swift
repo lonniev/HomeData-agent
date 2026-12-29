@@ -67,6 +67,8 @@ final class Agent {
 
     private let home = HomeReader()
     private let cloud = CloudSync()
+    /// Where this device is, for snapshots; Settings shows what it found.
+    let locator = AgentLocator()
     private var keys: Keys?
     private var link: RelayLink?
     private var running: Task<Void, Never>?
@@ -345,7 +347,11 @@ final class Agent {
             pendingWakes = []
             devices = placed
             snapshot.devices = settings.selection.included(placed)
-            guard !readers.isEmpty else { continue }
+            snapshot.agentLocation = locator.current(settings.locationPrecision)
+            guard !readers.isEmpty else {
+                problem = "Add a reader before anything is published."
+                return
+            }
             do {
                 try await link.publish(HomeDataEvents.snapshotWraps(snapshot, answering: answering,
                                                                      readers: readers, agent: keys))

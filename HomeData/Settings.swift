@@ -20,7 +20,8 @@ struct KeyEntry: Codable, Equatable, Hashable, Identifiable {
 }
 
 /// What the owner sets in the app, kept in UserDefaults on this device. The
-/// owners, readers and publish interval also sync through iCloud (`synced`).
+/// owners, readers, publish interval and location precision also sync
+/// through iCloud (`synced`).
 struct Settings: Codable, Equatable {
     /// Owners, at least one: every snapshot names them.
     var owners: [KeyEntry] = []
@@ -36,11 +37,13 @@ struct Settings: Codable, Equatable {
     /// Mac only: hold off idle system sleep while this Mac publishes. On this
     /// device only, since it is about this Mac.
     var keepMacAwake = true
+    /// How precisely snapshots say where the agent runs.
+    var locationPrecision = LocationPrecision.city
 
     private static let key = "settings"
 
     private enum CodingKeys: String, CodingKey {
-        case owners, readers, relays, publishInterval, agentNip05, selection, keepMacAwake
+        case owners, readers, relays, publishInterval, agentNip05, selection, keepMacAwake, locationPrecision
     }
 
     init() {}
@@ -58,6 +61,8 @@ struct Settings: Codable, Equatable {
         agentNip05 = try c.decodeIfPresent(String.self, forKey: .agentNip05) ?? ""
         selection = try c.decodeIfPresent(DeviceSelection.self, forKey: .selection) ?? DeviceSelection()
         keepMacAwake = try c.decodeIfPresent(Bool.self, forKey: .keepMacAwake) ?? defaults.keepMacAwake
+        locationPrecision = try c.decodeIfPresent(LocationPrecision.self, forKey: .locationPrecision)
+            ?? defaults.locationPrecision
     }
 
     private static func entries(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> [KeyEntry] {
@@ -86,6 +91,7 @@ extension Settings {
         SyncedSetting("owners", \.owners),
         SyncedSetting("readers", \.readers),
         SyncedSetting("publishInterval", \.publishInterval),
+        SyncedSetting("locationPrecision", \.locationPrecision),
     ]
 }
 

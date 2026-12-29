@@ -138,6 +138,7 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
 | `readers` | array of hex pubkeys | the reader allowlist (see Keys), the same on every device of the Apple ID. A reader that serves snapshots to others may also serve them to these |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
+| `agent_location` | object, optional | where the agent runs, when the owner shares it (see Agent location). Absent when not shared |
 | `devices` | array | one entry per HomeKit accessory the homeowner included, below |
 
 Older snapshots may carry `home` as a string (the name only). Readers
@@ -176,6 +177,34 @@ appears without an app update.
 The Accessory Information service becomes the device's own fields (its
 serial number is not published), and the Battery service becomes `battery`.
 Write-only characteristics have no value and are not readings.
+
+### Agent location
+
+`agent_location` says where the device running the agent is, so an owner
+can tell which of their devices is publishing. It exists only inside the
+encrypted rumor, never in a tag or any other clear-text event. An owner sets
+the precision in the app (synced through iCloud with the other settings):
+
+| Precision | What is sent |
+|---|---|
+| Off | no `agent_location` |
+| City or region (default) | `lat`/`lon` rounded to 0.1° (about 11 km), `precision: "city"` |
+| Exact | `lat`/`lon` as the device located itself (within about 100 m), to 5 decimals, `precision: "exact"` |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `lat`, `lon` | number | WGS-84 degrees, rounded as above |
+| `precision` | string | `city` or `exact` |
+| `place` | string \| null | "Town, Region" from reverse geocoding, else the country; `null` when unknown |
+| `at` | time | when the device located itself |
+
+The agent uses Core Location with when-in-use permission and locates at
+most once an hour; a snapshot never waits on it. Without permission, or
+before the first fix, snapshots carry no `agent_location`. HomeKit gives
+apps no location for a Home, so the device's own location is the only
+source. A reader that serves snapshots to others shows the location only to
+the home's owners, like everything else in the snapshot. Readers that do
+not know the field ignore it.
 
 ### Reads
 
@@ -351,6 +380,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "owners": ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"],
   "readers": ["b3c1d8a0e4f2765c9a1b0e3d5f7c2a4b6d8e0f1a3c5b7d9e2f4a6c8b0d1e3f5a"],
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
+  "agent_location": {"lat": 44.3, "lon": -72.6, "precision": "city", "place": "Montpelier, VT", "at": "2026-12-28T22:21:07Z"},
   "devices": [
     {
       "device_id": "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc",
