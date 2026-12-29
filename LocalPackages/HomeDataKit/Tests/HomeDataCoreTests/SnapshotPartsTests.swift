@@ -18,7 +18,7 @@ final class SnapshotPartsTests: XCTestCase {
                             value: .number(Double(r) + 0.5), format: "float", unit: "°C", observedAt: takenAt)
                 })
         }
-        return Snapshot(takenAt: takenAt, home: "Farmhouse", owners: [String(repeating: "ab", count: 32)],
+        return Snapshot(takenAt: takenAt, home: HomeRef(id: "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", name: "Farmhouse"), owners: [String(repeating: "ab", count: 32)],
                         agent: AgentInfo(version: "0.1.0", platform: "iPadOS"), devices: devices)
     }
 

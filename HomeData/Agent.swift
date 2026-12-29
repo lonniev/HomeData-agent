@@ -16,10 +16,15 @@ final class Agent {
     private(set) var devices: [PlacedDevice] = []
     private(set) var relays: [RelayHealth] = []
     private(set) var problem: String?
+    /// The Home being published, with its HomeData id; `nil` when none is visible.
+    private(set) var currentHome: HomeRef?
 
     var settings = Settings.load() {
         didSet {
             settings.save()
+            for setting in Settings.synced where setting.encoded(settings) != setting.encoded(oldValue) {
+                cloud.set(setting.encoded(settings), setting.key)
+            }
             if settings.relays != oldValue.relays {
                 restart()
                 publishProfile()
@@ -35,6 +40,7 @@ final class Agent {
     }
 
     private let home = HomeReader()
+    private let cloud = CloudSync()
     private var keys: Keys?
     private var link: RelayLink?
     private var running: Task<Void, Never>?
@@ -55,7 +61,28 @@ final class Agent {
             problem = "The agent's key could not be loaded from the Keychain: \(error)"
         }
         home.onHomesChange = { [weak self] in self?.restart() }
+        cloud.onExternalChange = { [weak self] in self?.adoptCloud() }
         publishProfile()
+        Task { adoptCloud() }
+    }
+
+    /// Takes in the synced settings another device changed, and pushes this
+    /// device's own where iCloud has none yet (the first launch after an
+    /// update). A default is never pushed, so a new device cannot blank out
+    /// what the others set before iCloud has delivered it.
+    private func adoptCloud() {
+        for setting in Settings.synced {
+            if let data = cloud.data(setting.key) {
+                if let updated = setting.adopting(data, settings) { settings = updated }
+            } else if !setting.isDefault(settings) {
+                cloud.set(setting.encoded(settings), setting.key)
+            }
+        }
+        refreshHome()
+    }
+
+    private func refreshHome() {
+        currentHome = home.homeIdentity.map { cloud.home(named: $0.name, homeKitID: $0.homeKitID) }
     }
 
     /// Adds an owner given as an npub, a hex pubkey, or a NIP-05 alias.
@@ -150,6 +177,7 @@ final class Agent {
     private func restart() {
         running?.cancel()
         nextPublish = nil
+        refreshHome()
         guard let keys else { return }
         guard home.hasHome else {
             problem = "No Apple Home is visible. Allow HomeData in Settings › Privacy › HomeKit."
@@ -201,7 +229,8 @@ final class Agent {
                 problem = "Add the home's owner npub before anything is published."
                 return
             }
-            guard let (read, placed) = await home.snapshot(owners: owners) else { return }
+            refreshHome()
+            guard let currentHome, let (read, placed) = await home.snapshot(of: currentHome, owners: owners) else { return }
             var snapshot = read
             let answering = pendingWakes
             pendingWakes = []

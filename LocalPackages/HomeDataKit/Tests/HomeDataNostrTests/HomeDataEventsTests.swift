@@ -10,7 +10,7 @@ final class HomeDataEventsTests: XCTestCase {
     let agent = Keys.generate()
     let reader = Keys.generate()
     let snapshot = Snapshot(
-        takenAt: Date(timeIntervalSince1970: 1_798_500_000), home: "Farmhouse",
+        takenAt: Date(timeIntervalSince1970: 1_798_500_000), home: HomeRef(id: "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", name: "Farmhouse"),
         owners: [String(repeating: "ab", count: 32)],
         agent: AgentInfo(version: "0.1.0", platform: "macCatalyst"),
         devices: [Device(deviceID: DeviceID.forAccessory(UUID()), accessory: "Barn Door", room: "Barn",

@@ -2,7 +2,8 @@ name: Provision App ID and profiles
 
 # Run by hand: once before the first TestFlight build, and again after any
 # change to HomeData/HomeData.entitlements. Registers com.tollbooth.dpyc.HomeData
-# if needed, enables HomeKit on it, and (re)creates both App Store profiles.
+# if needed, enables only the capabilities it is missing (HomeKit, iCloud), and
+# (re)creates both App Store profiles together, so neither is left invalid.
 # testflight.yml fetches them by name on every build, so no profile secret.
 on:
   workflow_dispatch:

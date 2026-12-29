@@ -18,7 +18,8 @@ struct KeyEntry: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// What the owner sets in the app, kept in UserDefaults on this device.
+/// What the owner sets in the app, kept in UserDefaults on this device. The
+/// owners, readers and publish interval also sync through iCloud (`synced`).
 struct Settings: Codable, Equatable {
     /// Owners, at least one: every snapshot names them.
     var owners: [KeyEntry] = []
@@ -67,5 +68,110 @@ struct Settings: Codable, Equatable {
 
     func save() {
         UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key)
+    }
+}
+
+extension Settings {
+    /// The settings that sync across the patron's devices on one Apple ID, each
+    /// under its own iCloud key so the last write to each one wins. A removed
+    /// owner or reader stays removed everywhere, which a merged union would
+    /// undo. Relays, the agent's NIP-05 and the sensor exclusions stay on the
+    /// device: the exclusions are keyed by HomeKit ids that differ per device.
+    static let synced = [
+        SyncedSetting("owners", \.owners),
+        SyncedSetting("readers", \.readers),
+        SyncedSetting("publishInterval", \.publishInterval),
+    ]
+}
+
+/// One setting that syncs through iCloud, as the JSON stored under its key.
+struct SyncedSetting {
+    let key: String
+    /// The setting's JSON in `settings`.
+    let encoded: (Settings) -> Data?
+    /// `settings` with the setting taken from `data`, or `nil` when that
+    /// changes nothing or `data` does not decode.
+    let adopting: (Data, Settings) -> Settings?
+    /// Whether `settings` still has the default, which a device must not push
+    /// over what another device set.
+    let isDefault: (Settings) -> Bool
+
+    init<Value: Codable & Equatable>(_ key: String, _ keyPath: WritableKeyPath<Settings, Value>) {
+        self.key = key
+        encoded = { settings in
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return try? encoder.encode(settings[keyPath: keyPath])
+        }
+        adopting = { data, settings in
+            guard let value = try? JSONDecoder().decode(Value.self, from: data),
+                  value != settings[keyPath: keyPath] else { return nil }
+            var updated = settings
+            updated[keyPath: keyPath] = value
+            return updated
+        }
+        isDefault = { $0[keyPath: keyPath] == Settings()[keyPath: keyPath] }
+    }
+}
+
+/// The patron's iCloud key-value storage: the synced settings, and each
+/// Home's HomeData id (SPEC.md, "Home id"). UserDefaults keeps the local
+/// copy, so everything works offline and without iCloud. The agent's key is
+/// never here: each device keeps its own agent identity.
+@MainActor
+final class CloudSync {
+    /// Another device changed something; read it again.
+    var onExternalChange: () -> Void = {}
+
+    private let store = NSUbiquitousKeyValueStore.default
+    private var homeIDs: HomeIDs
+    private static let homeIDsKey = "homeIDs"
+
+    init() {
+        homeIDs = UserDefaults.standard.data(forKey: Self.homeIDsKey)
+            .flatMap { try? JSONDecoder().decode(HomeIDs.self, from: $0) } ?? HomeIDs()
+        _ = NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.externalChange() }
+        }
+        store.synchronize()
+    }
+
+    func data(_ key: String) -> Data? {
+        store.data(forKey: key)
+    }
+
+    /// Stores `data` unless it is already there, so adopting a change never
+    /// echoes it back.
+    func set(_ data: Data?, _ key: String) {
+        guard let data, data != store.data(forKey: key) else { return }
+        store.set(data, forKey: key)
+    }
+
+    /// The Home with its HomeData id, minting and sharing one the first time
+    /// any of the patron's devices sees the Home.
+    func home(named name: String, homeKitID: String) -> HomeRef {
+        homeIDs.adopt(remoteHomeIDs)
+        let id = homeIDs.id(forHomeNamed: name, homeKitID: homeKitID)
+        saveHomeIDs()
+        return HomeRef(id: id, name: name)
+    }
+
+    private var remoteHomeIDs: [String: String] {
+        store.dictionary(forKey: Self.homeIDsKey) as? [String: String] ?? [:]
+    }
+
+    /// Saves locally, and shares when this device knows something iCloud does
+    /// not: a new Home, or a smaller id that wins a simultaneous mint.
+    private func saveHomeIDs() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(homeIDs), forKey: Self.homeIDsKey)
+        if homeIDs.shared != remoteHomeIDs { store.set(homeIDs.shared, forKey: Self.homeIDsKey) }
+    }
+
+    private func externalChange() {
+        homeIDs.adopt(remoteHomeIDs)
+        saveHomeIDs()
+        onExternalChange()
     }
 }

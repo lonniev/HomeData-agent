@@ -33,6 +33,19 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    if let home = agent.currentHome {
+                        ValueRow("Name", home.name)
+                        ValueRow("Home ID", home.id, copy: true)
+                    } else {
+                        Text("No Apple Home is visible.").foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Home")
+                } footer: {
+                    Text("Every device on your Apple ID shows the same Home ID for this Home. Owners, readers and the publish interval sync through iCloud, so set them on one device and edit them on any. Each device keeps its own agent npub.")
+                }
+
                 KeySection(title: "Owners", prompt: "Owner npub or NIP-05",
                            footer: "At least one. Readers serve this home's snapshots only to its owners.",
                            entries: $agent.settings.owners, text: $newOwner, add: agent.addOwner)

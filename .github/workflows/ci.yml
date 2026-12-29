@@ -102,3 +102,7 @@ jobs:
 
       - name: HomeDataKit unit tests (host-free)
         run: swift test --package-path LocalPackages/HomeDataKit
+
+      # The App Store Connect provisioning script, against an in-memory fake.
+      - name: Provisioning script unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
