@@ -78,8 +78,14 @@ private struct StatusStrip: View {
                 }
             }
             StatusTile(title: "Last published", systemImage: "clock") {
-                Text(agent.lastPublished.map(Self.stamp) ?? "Not yet").font(.headline)
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                if agent.isPublisher {
+                    Text(agent.lastPublished?.stamp ?? "Not yet").font(.headline)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                } else {
+                    Text("Standing by").font(.headline)
+                    Text("Publishing from \(agent.publisherName)").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             StatusTile(title: "Next publish", systemImage: "clock.arrow.circlepath") {
                 if let next = agent.nextPublish {
@@ -97,10 +103,6 @@ private struct StatusStrip: View {
                 }
             }
         }
-    }
-
-    static func stamp(_ date: Date) -> String {
-        date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
     }
 
     static func host(_ url: String) -> String {
@@ -229,5 +231,12 @@ private struct IncludeButton: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(label)
+    }
+}
+
+extension Date {
+    /// A displayed date and time, always with its 4-digit year.
+    var stamp: String {
+        formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
     }
 }

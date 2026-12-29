@@ -1,5 +1,8 @@
 import HomeDataCore
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import ServiceManagement
+#endif
 
 /// Settings, opened as a sheet from the dashboard's gear.
 struct SettingsView: View {
@@ -62,6 +65,8 @@ struct SettingsView: View {
                 Section("Publishing") {
                     Stepper("Every \(agent.publishMinutes) min", value: $agent.publishMinutes, in: 1...60)
                 }
+
+                PublisherSection()
             }
             .navigationTitle("Settings")
             .toolbar {
@@ -82,6 +87,104 @@ struct SettingsView: View {
         }
     }
 }
+
+/// Which of the patron's devices publishes this Home. The others stand by.
+private struct PublisherSection: View {
+    @Environment(Agent.self) private var agent
+
+    var body: some View {
+        Section {
+            if agent.currentHome == nil {
+                Text("No Apple Home is visible.").foregroundStyle(.secondary)
+            } else {
+                Picker("Publishing device", selection: Binding(get: { agent.publisherID ?? "" },
+                                                               set: { agent.choosePublisher($0) })) {
+                    ForEach(agent.homeDevices) { device in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(device.id == ThisDevice.id ? "\(device.name) (this device)" : device.name)
+                            Text("\(device.kind.label) · seen \(device.lastSeen.stamp)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag(device.id)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                if agent.isPublisher {
+                    Label("Publishing from this device", systemImage: "dot.radiowaves.up.forward")
+                } else {
+                    Label("Standing by, publishing from \(agent.publisherName)", systemImage: "pause.circle")
+                        .foregroundStyle(.secondary)
+                    Button(agent.canTakeOver ? "Take over publishing" : "Publish from this device") {
+                        agent.choosePublisher(ThisDevice.id)
+                    }
+                }
+            }
+            #if targetEnvironment(macCatalyst)
+            Toggle(isOn: Binding(get: { agent.settings.keepMacAwake }, set: { agent.settings.keepMacAwake = $0 })) {
+                HStack {
+                    Text("Keep this Mac awake while publishing")
+                    InfoTip("While this Mac publishes, it won't go to sleep when idle; the display can still sleep. Closing a MacBook's lid or choosing Apple menu › Sleep still puts it to sleep, and publishing stops until it wakes.")
+                }
+            }
+            OpenAtLoginToggle()
+            #endif
+        } header: {
+            Text("Publishing device")
+        } footer: {
+            Text("One device publishes this Home, chosen here on any device and shared through iCloud. A Mac is picked by default, since it keeps publishing in the background. If the publisher goes quiet, another device can take over.")
+        }
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+/// A small (i) that shows a note in a popover, beside a setting's label.
+private struct InfoTip: View {
+    let text: String
+    @State private var showing = false
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Button { showing = true } label: { Image(systemName: "info.circle") }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("About this setting")
+            .popover(isPresented: $showing) {
+                Text(text).font(.callout).padding().frame(idealWidth: 300)
+                    .presentationCompactAdaptation(.popover)
+            }
+    }
+}
+
+/// Opens HomeData when the patron logs in to this Mac, so its publishing
+/// survives a restart.
+private struct OpenAtLoginToggle: View {
+    @State private var status = SMAppService.mainApp.status
+    @State private var problem: String?
+
+    var body: some View {
+        Toggle("Open at login", isOn: Binding(get: { status != .notRegistered && status != .notFound }, set: setOpenAtLogin))
+        if status == .requiresApproval {
+            Button("Allow HomeData in Login Items") { SMAppService.openSystemSettingsLoginItems() }
+        }
+        if let problem {
+            Text(problem).font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    private func setOpenAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+        status = SMAppService.mainApp.status
+    }
+}
+#endif
 
 /// A list of keys (owners or readers) with an entry field that takes an npub,
 /// a hex pubkey, or a NIP-05 alias.

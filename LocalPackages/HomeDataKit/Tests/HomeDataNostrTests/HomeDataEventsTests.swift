@@ -51,6 +51,24 @@ final class HomeDataEventsTests: XCTestCase {
                              "a wrap for one reader does not open for another")
     }
 
+    func testOwnersAndReadersBecomeHexPubkeys() throws {
+        let npub = try reader.publicKey().toBech32()
+        let hex = agent.publicKey().toHex()
+        XCTAssertEqual(HomeDataEvents.hexPubkeys([npub, hex, "not-a-key"]), [reader.publicKey().toHex(), hex])
+    }
+
+    func testTheSnapshotCarriesItsReadersBesideItsOwners() throws {
+        var withReaders = snapshot
+        withReaders.readers = HomeDataEvents.hexPubkeys([try reader.publicKey().toBech32()])
+        let wrap = try XCTUnwrap(HomeDataEvents.snapshotWraps(withReaders, answering: [],
+                                                              readers: [reader.publicKey()], agent: agent).first)
+        let content = try UnwrappedGift.fromGiftWrap(signer: reader, giftWrap: wrap).rumor().content()
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        XCTAssertEqual(json["readers"] as? [String], [reader.publicKey().toHex()])
+        XCTAssertEqual(json["owners"] as? [String], withReaders.owners)
+        XCTAssertEqual(try SnapshotJSON.decode(content), withReaders)
+    }
+
     func testAnAllowlistedReadersWakeIsAccepted() throws {
         let wake = try XCTUnwrap(HomeDataEvents.wake(in: wakeWrap(from: reader), agent: agent))
         XCTAssertEqual(wake.sender, reader.publicKey().toHex())

@@ -36,7 +36,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     /// holds up the snapshot, the publish timer or a wake.
     /// The snapshot with every device, and each device with its room's id, so
     /// the caller can leave out the devices the homeowner excluded.
-    func snapshot(of ref: HomeRef, owners: [String]) async -> (snapshot: Snapshot, devices: [PlacedDevice])? {
+    func snapshot(of ref: HomeRef, owners: [String], readers: [String]) async -> (snapshot: Snapshot, devices: [PlacedDevice])? {
         guard let home else { return nil }
         let answered = await read(home)
         let info = Bundle.main.infoDictionary
@@ -45,7 +45,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
         let placed = home.accessories.map {
             PlacedDevice(device: device($0, answered), roomID: $0.room?.uniqueIdentifier.uuidString.lowercased())
         }
-        let snapshot = Snapshot(takenAt: Date(), home: ref, owners: owners, agent: agent,
+        let snapshot = Snapshot(takenAt: Date(), home: ref, owners: owners, readers: readers, agent: agent,
                                 devices: placed.map(\.device))
         return (snapshot, placed)
     }
