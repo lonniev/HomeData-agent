@@ -27,13 +27,14 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     }
 
     /// Reads every readable characteristic now, then assembles the snapshot.
-    func snapshot() async -> Snapshot? {
+    func snapshot(owners: [String]) async -> Snapshot? {
         guard let home else { return nil }
         await refresh(home)
         let info = Bundle.main.infoDictionary
         let agent = AgentInfo(version: info?["CFBundleShortVersionString"] as? String ?? "",
                               platform: ProcessInfo.processInfo.isMacCatalystApp ? "macCatalyst" : "iPadOS")
-        return Snapshot(takenAt: Date(), home: home.name, agent: agent, devices: home.accessories.map(device))
+        return Snapshot(takenAt: Date(), home: home.name, owners: owners, agent: agent,
+                        devices: home.accessories.map(device))
     }
 
     /// Asks every accessory for its readable values at once and notes when each

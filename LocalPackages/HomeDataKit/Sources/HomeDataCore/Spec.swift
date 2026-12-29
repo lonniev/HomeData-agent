@@ -7,6 +7,7 @@ public enum HomeDataSpec {
 
     public static let snapshotKind: UInt16 = 4360
     public static let wakeKind: UInt16 = 4361
+    public static let sealKind: UInt16 = 13
     public static let giftWrapKind: UInt16 = 1059
     public static let relayListKind: UInt16 = 10002
 
@@ -14,8 +15,6 @@ public enum HomeDataSpec {
     public static let snapshotLifetime: TimeInterval = 5 * 24 * 60 * 60
     /// A wake counts only while younger than this, and its wrap expires after it.
     public static let wakeLifetime: TimeInterval = 60
-    /// NIP-59 backdates a wrap's `created_at` by up to this much.
-    public static let wrapBackdating: TimeInterval = 2 * 24 * 60 * 60
     /// The app's publish interval until the owner changes it.
     public static let defaultPublishInterval: TimeInterval = 5 * 60
 

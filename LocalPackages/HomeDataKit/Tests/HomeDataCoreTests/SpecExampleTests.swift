@@ -37,6 +37,7 @@ final class SpecExampleTests: XCTestCase {
         XCTAssertEqual(snapshot.v, 1)
         XCTAssertEqual(snapshot.snapshotID, "d2ef82e2-345a-4b30-936b-4d558a6e4659")
         XCTAssertEqual(snapshot.takenAt, Date(timeIntervalSince1970: 1_798_500_000))
+        XCTAssertEqual(snapshot.owners, ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"])
         XCTAssertEqual(snapshot.agent, AgentInfo(version: "0.1.0", platform: "macCatalyst"))
         let barn = snapshot.devices[1]
         XCTAssertFalse(barn.reachable)

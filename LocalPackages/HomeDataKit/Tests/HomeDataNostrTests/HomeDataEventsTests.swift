@@ -11,6 +11,7 @@ final class HomeDataEventsTests: XCTestCase {
     let reader = Keys.generate()
     let snapshot = Snapshot(
         takenAt: Date(timeIntervalSince1970: 1_798_500_000), home: "Farmhouse",
+        owners: [String(repeating: "ab", count: 32)],
         agent: AgentInfo(version: "0.1.0", platform: "macCatalyst"),
         devices: [Device(deviceID: DeviceID.forAccessory(UUID()), accessory: "Barn Door", room: "Barn",
                          manufacturer: "Aqara", model: nil, category: "0000000A-0000-1000-8000-0026BB765291",
@@ -25,9 +26,18 @@ final class HomeDataEventsTests: XCTestCase {
         let wrap = wraps[0]
         XCTAssertEqual(wrap.kind().asU16(), HomeDataSpec.giftWrapKind)
         XCTAssertNotEqual(wrap.author(), agent.publicKey(), "a wrap is signed by a one-time key")
+        XCTAssertTrue(wrap.verify())
+        let now = Date().timeIntervalSince1970
+        XCTAssertEqual(Double(wrap.createdAt().asSecs()), now, accuracy: 5, "the wrap is not backdated")
         let tags = wrap.tags().map { $0.toVec() }
         XCTAssertTrue(tags.contains(["p", reader.publicKey().toHex()]))
         XCTAssertTrue(tags.contains(["expiration", "1798932000"]))
+
+        let seal = try Event.fromJson(json: nip44Decrypt(secretKey: reader.secretKey(), publicKey: wrap.author(),
+                                                         payload: wrap.content()))
+        XCTAssertEqual(seal.kind().asU16(), HomeDataSpec.sealKind)
+        XCTAssertEqual(seal.author(), agent.publicKey())
+        XCTAssertEqual(Double(seal.createdAt().asSecs()), now, accuracy: 5, "the seal is not backdated")
 
         let gift = try UnwrappedGift.fromGiftWrap(signer: reader, giftWrap: wrap)
         XCTAssertEqual(gift.sender(), agent.publicKey())
@@ -72,8 +82,8 @@ final class HomeDataEventsTests: XCTestCase {
             .tags(tags: [try Tag.parse(data: ["v", "1"])])
             .finalizeUnsigned(publicKey: sender.publicKey())
         let expiry = HomeDataEvents.timestamp(Date().addingTimeInterval(HomeDataSpec.wakeLifetime))
-        return try nip59MakeGiftWrap(signer: sender, receiverPubkey: recipient ?? agent.publicKey(), rumor: rumor,
-                                     extraTags: [Tag.expiration(timestamp: expiry)])
+        return try HomeDataEvents.giftWrap(rumor, to: recipient ?? agent.publicKey(), from: sender,
+                                           expiration: Tag.expiration(timestamp: expiry))
     }
 }
 

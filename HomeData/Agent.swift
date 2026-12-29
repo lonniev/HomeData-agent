@@ -43,9 +43,18 @@ final class Agent {
         home.onHomesChange = { [weak self] in self?.restart() }
     }
 
+    func addOwner(_ text: String) throws {
+        let npub = try Self.npub(text)
+        if !settings.owners.contains(npub) { settings.owners.append(npub) }
+    }
+
     func addReader(_ text: String) throws {
-        let npub = try PublicKey.parse(publicKey: text.trimmingCharacters(in: .whitespaces)).toBech32()
+        let npub = try Self.npub(text)
         if !settings.readers.contains(npub) { settings.readers.append(npub) }
+    }
+
+    private static func npub(_ text: String) throws -> String {
+        try PublicKey.parse(publicKey: text.trimmingCharacters(in: .whitespaces)).toBech32()
     }
 
     func addRelay(_ text: String) throws {
@@ -54,8 +63,10 @@ final class Agent {
         if !settings.relays.contains(relay) { settings.relays.append(relay) }
     }
 
-    private var readerKeys: [PublicKey] {
-        settings.readers.compactMap { try? PublicKey.parse(publicKey: $0) }
+    private var readerKeys: [PublicKey] { Self.keys(settings.readers) }
+
+    private static func keys(_ npubs: [String]) -> [PublicKey] {
+        npubs.compactMap { try? PublicKey.parse(publicKey: $0) }
     }
 
     private func restart() {
@@ -105,7 +116,12 @@ final class Agent {
         publishing = true
         defer { publishing = false }
         repeat {
-            guard let snapshot = await home.snapshot() else { return }
+            let owners = Self.keys(settings.owners).map { $0.toHex() }
+            guard !owners.isEmpty else {
+                problem = "Add the home's owner npub before anything is published."
+                return
+            }
+            guard let snapshot = await home.snapshot(owners: owners) else { return }
             let answering = pendingWakes
             pendingWakes = []
             devices = snapshot.devices

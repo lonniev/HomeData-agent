@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(Agent.self) private var agent
+    @State private var newOwner = ""
     @State private var newReader = ""
     @State private var newRelay = ""
     @State private var entryProblem: String?
@@ -20,6 +21,18 @@ struct ContentView: View {
                     if let problem = agent.problem {
                         Text(problem).foregroundStyle(.red)
                     }
+                }
+
+                Section {
+                    ForEach(agent.settings.owners, id: \.self) { npub in
+                        Text(npub).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                    .onDelete { agent.settings.owners.remove(atOffsets: $0) }
+                    entry("Owner npub", text: $newOwner, add: agent.addOwner)
+                } header: {
+                    Text("Owners")
+                } footer: {
+                    Text("At least one. Readers serve this home's snapshots only to its owners.")
                 }
 
                 Section("Readers") {

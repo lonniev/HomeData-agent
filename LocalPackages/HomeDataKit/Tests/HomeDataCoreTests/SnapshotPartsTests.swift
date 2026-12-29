@@ -18,7 +18,7 @@ final class SnapshotPartsTests: XCTestCase {
                             value: .number(Double(r) + 0.5), format: "float", unit: "°C", observedAt: takenAt)
                 })
         }
-        return Snapshot(takenAt: takenAt, home: "Farmhouse",
+        return Snapshot(takenAt: takenAt, home: "Farmhouse", owners: [String(repeating: "ab", count: 32)],
                         agent: AgentInfo(version: "0.1.0", platform: "iPadOS"), devices: devices)
     }
 
@@ -46,6 +46,7 @@ final class SnapshotPartsTests: XCTestCase {
             XCTAssertEqual(part.tags.last, ["wake", "9b2e"])
             XCTAssertEqual(snapshot.snapshotID, whole.snapshotID)
             XCTAssertEqual(snapshot.takenAt, whole.takenAt)
+            XCTAssertEqual(snapshot.owners, whole.owners, "every part names the owners")
             let rumor = try SnapshotParts.rumorBytes(content: part.content, tags: part.tags)
             XCTAssertLessThanOrEqual(NIP44.sealBytes(rumorBytes: rumor), NIP44.maxPlaintextBytes)
         }

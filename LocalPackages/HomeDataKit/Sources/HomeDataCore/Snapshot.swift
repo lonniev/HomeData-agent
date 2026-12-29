@@ -9,20 +9,25 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var snapshotID: String
     public var takenAt: Date
     public var home: String
+    /// Hex pubkeys of the home's owners, at least one. Readers that serve
+    /// snapshots to others serve them only to these.
+    public var owners: [String]
     public var agent: AgentInfo
     public var devices: [Device]
 
-    public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: String, agent: AgentInfo, devices: [Device]) {
+    public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: String, owners: [String],
+                agent: AgentInfo, devices: [Device]) {
         self.v = HomeDataSpec.version
         self.snapshotID = snapshotID
         self.takenAt = takenAt
         self.home = home
+        self.owners = owners
         self.agent = agent
         self.devices = devices
     }
 
     enum CodingKeys: String, CodingKey {
-        case v, home, agent, devices
+        case v, home, owners, agent, devices
         case snapshotID = "snapshot_id"
         case takenAt = "taken_at"
     }

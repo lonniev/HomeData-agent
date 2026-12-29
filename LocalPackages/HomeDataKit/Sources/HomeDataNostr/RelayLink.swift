@@ -20,12 +20,12 @@ public final class RelayLink {
         }
     }
 
-    /// Gift wraps addressed to `agent`, as relays deliver them. Wraps are
-    /// backdated up to two days, so the subscription reaches that far back; the
-    /// old wakes it replays are then dropped by their rumor's age.
+    /// Gift wraps addressed to `agent`, as relays deliver them. Wraps carry
+    /// their real time, and a wake counts for only 60 seconds, so the
+    /// subscription reaches back no further than that.
     public func giftWraps(to agent: PublicKey) async throws -> AsyncStream<Event> {
         let notifications = client.notifications()
-        let since = Date().addingTimeInterval(-HomeDataSpec.wrapBackdating)
+        let since = Date().addingTimeInterval(-HomeDataSpec.wakeLifetime)
         let filter = Filter()
             .kind(kind: Kind(kind: HomeDataSpec.giftWrapKind))
             .pubkey(pubkey: agent)

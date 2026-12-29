@@ -2,8 +2,9 @@ import Foundation
 import HomeDataCore
 import NostrSDK
 
-/// SPEC.md's events, built and opened with rust-nostr's NIP-44 and NIP-59.
-/// Nothing here hand-rolls cryptography.
+/// SPEC.md's events, built and opened with rust-nostr. The NIP-44 encryption,
+/// the signatures and the one-time keys are all the library's; nothing here
+/// hand-rolls cryptography.
 public enum HomeDataEvents {
     /// One gift wrap per part per reader. Each rumor is a kind 4360 dated
     /// `taken_at`; each wrap expires 5 days after `taken_at`.
@@ -16,10 +17,31 @@ public enum HomeDataEvents {
                 .tags(tags: try part.tags.map { try Tag.parse(data: $0) })
                 .customCreatedAt(createdAt: takenAt)
                 .finalizeUnsigned(publicKey: agent.publicKey())
-            return try readers.map { reader in
-                try nip59MakeGiftWrap(signer: agent, receiverPubkey: reader, rumor: rumor, extraTags: [expiration])
-            }
+            return try readers.map { try giftWrap(rumor, to: $0, from: agent, expiration: expiration) }
         }
+    }
+
+    /// Seals `rumor` from `author` and gift-wraps it to `recipient` (NIP-59),
+    /// with the real time on both: SPEC.md does not backdate. rust-nostr's own
+    /// `nip59MakeGiftWrap` always backdates, so the two layers are put together
+    /// here from its NIP-44 encryption and its signing.
+    public static func giftWrap(_ rumor: UnsignedEvent, to recipient: PublicKey, from author: Keys,
+                                expiration: Tag) throws -> Event {
+        let now = Timestamp.now()
+        let seal = try EventBuilder(
+            kind: Kind(kind: HomeDataSpec.sealKind),
+            content: nip44Encrypt(secretKey: author.secretKey(), publicKey: recipient,
+                                  content: rumor.ensureId().asJson(), version: .v2))
+            .customCreatedAt(createdAt: now)
+            .finalize(signer: author)
+        let oneTime = Keys.generate()
+        return try EventBuilder(
+            kind: Kind(kind: HomeDataSpec.giftWrapKind),
+            content: nip44Encrypt(secretKey: oneTime.secretKey(), publicKey: recipient,
+                                  content: seal.asJson(), version: .v2))
+            .tags(tags: [Tag.publicKey(publicKey: recipient), expiration])
+            .customCreatedAt(createdAt: now)
+            .finalize(signer: oneTime)
     }
 
     /// The wake inside a gift wrap addressed to the agent, or `nil` when it does

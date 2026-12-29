@@ -1,0 +1,2 @@
+- SPEC.md: snapshots name their `owners`, the hex pubkeys of the patron npubs who own the home (at least one, set in the app beside the reader allowlist). The agent's seal vouches for the list, so readers that serve snapshots to others serve them only to an owner.
+- SPEC.md: seals and gift wraps carry the real time they were made, not a time backdated up to two days, so readers no longer look two days further back than they need.

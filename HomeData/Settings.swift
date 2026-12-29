@@ -3,6 +3,8 @@ import HomeDataCore
 
 /// What the owner sets in the app, kept in UserDefaults on this device.
 struct Settings: Codable, Equatable {
+    /// Owner npubs, at least one: every snapshot names them.
+    var owners: [String] = []
     /// Reader npubs: every snapshot is wrapped once for each.
     var readers: [String] = []
     /// The first three relays of dpyc-community's relays.json.
