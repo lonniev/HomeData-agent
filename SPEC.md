@@ -156,7 +156,7 @@ A **device**:
 | `manufacturer`, `model` | string \| null | from the accessory |
 | `category` | string | `HMAccessoryCategory.categoryType` (a HAP UUID) |
 | `reachable` | bool | `HMAccessory.isReachable`; `false` when none of its reads answered (see Reads) |
-| `battery` | object \| null | from the Battery service: `level` (%), `low` (bool), `charging` (bool \| null); `null` when there is none or the device did not answer |
+| `battery` | object \| null | from the Battery service: `level` (% \| null), `low` (bool), `charging` (bool \| null); `null` when there is none or none of its values is current |
 | `readings` | array | every readable characteristic of every other service, below |
 
 A **reading** is one readable HomeKit characteristic, handled generically:
@@ -172,7 +172,7 @@ appears without an app update.
 | `value` | number \| bool \| string \| null | the value HomeKit gave in this snapshot's reads; discrete states (contact, occupancy, lock state…) are their HAP integer |
 | `format` | string | `HMCharacteristicMetadata.format` (`bool`, `uint8`, `float`, `string`…) |
 | `unit` | string \| null | from the metadata: `°C`, `°F`, `%`, `deg`, `lx`, `s`, `µg/m³`, `ppm`; `null` when unitless |
-| `observed_at` | time | when this value arrived from HomeKit, during this snapshot's reads |
+| `observed_at` | time | when this value arrived from HomeKit: a read's answer or a notified change (see Reads) |
 
 The Accessory Information service becomes the device's own fields (its
 serial number is not published), and the Battery service becomes `battery`.
@@ -210,16 +210,29 @@ not know the field ignore it.
 
 Flaky and unreachable accessories are common in homes, so nothing waits on
 one. For each snapshot the agent reads every readable characteristic of
-every accessory at once and waits at most 4 seconds, then publishes what
-has answered:
+every accessory at once and waits at most 4 seconds. The publish timer and
+wake answers therefore never wait longer than that on HomeKit.
 
-- A characteristic whose read failed or had not answered by the deadline is
-  left out of `readings`. A reading is never sent with a value or
-  `observed_at` from an earlier snapshot's reads.
-- An accessory none of whose reads answered goes out with
+Reads alone are not enough. HomeKit refuses reads from an app in the
+background (`HMError` 80), and sleepy battery sensors often miss the
+deadline, so snapshots built only from on-time answers went out with no
+readings at all. The agent therefore also asks HomeKit to notify every
+characteristic that can notify, and records when each value arrives, from
+an on-time read, a late read or a notified change. Notifications keep
+arriving in the background once turned on.
+
+- A characteristic is published when its value arrived within the last 15
+  minutes, or at any time while HomeKit notifies its changes (the value it
+  last sent is then still its value). `observed_at` is always when that
+  value arrived, never the snapshot's time.
+- Anything else is left out of `readings`: a value HomeKit never delivered,
+  or one that arrived longer ago with nothing keeping it current.
+- `battery` is `null` when none of the Battery service's values is current.
+- An accessory none of whose values is current goes out with
   `reachable: false`, `battery: null` and no readings.
-- Late answers are ignored; the next snapshot reads again. The publish timer
-  and wake answers therefore never wait more than the deadline on HomeKit.
+- The app shows how the last snapshot's reads went (answered, refused by
+  HomeKit error code, late, values published) so a homeowner can see why a
+  reading is missing.
 
 ### Home id
 

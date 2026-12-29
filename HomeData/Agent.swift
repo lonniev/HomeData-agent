@@ -16,6 +16,8 @@ final class Agent {
     /// so the dashboard can show and toggle them.
     private(set) var devices: [PlacedDevice] = []
     private(set) var relays: [RelayHealth] = []
+    /// How the last snapshot's HomeKit reads went.
+    private(set) var reads: ReadTally?
     private(set) var problem: String?
     /// The Home being published, with its HomeData id; `nil` when none is visible.
     private(set) var currentHome: HomeRef?
@@ -253,6 +255,7 @@ final class Agent {
         while true {
             if let currentHome, let (_, placed) = await home.snapshot(of: currentHome, owners: [], readers: []) {
                 devices = placed
+                reads = home.lastReads
             }
             do {
                 try await Task.sleep(for: .seconds(settings.publishInterval))
@@ -346,6 +349,7 @@ final class Agent {
             let answering = pendingWakes
             pendingWakes = []
             devices = placed
+            reads = home.lastReads
             snapshot.devices = settings.selection.included(placed)
             snapshot.agentLocation = locator.current(settings.locationPrecision)
             guard !readers.isEmpty else {
