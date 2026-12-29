@@ -1,0 +1,2 @@
+- A flaky accessory never delays a snapshot, the publish timer or a wake answer. The agent reads every characteristic at once and waits at most 4 seconds; whatever has not answered is left out, and an accessory that answered nothing goes out as `reachable: false` with no battery and no readings. Readings carry only values heard in that snapshot's reads, never an older value. SPEC.md gains a "Reads" section saying so.
+- The Mac app needs macOS 26.5, the floor rust-nostr 0.45.2's Mac Catalyst build is made for. The iPadOS minimum stays at 17.0.

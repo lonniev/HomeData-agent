@@ -21,6 +21,11 @@ key on it, for example HomeData-mcp's operator npub or a person's own npub.
 Removing a reader stops future snapshots to it. Snapshots it already holds
 stay readable until they expire (see below).
 
+The **owners** are the patron npubs who own the home, also kept in the app,
+at least one. Every snapshot names them (`owners`, below), so a reader that
+serves snapshots to others knows whom this home belongs to. An owner need not
+be a reader, and a reader need not be an owner.
+
 ## Event kinds
 
 | Kind | Name | Where it appears |
@@ -38,7 +43,8 @@ in the clear, so relays see only kind 1059.
 
 ## Encryption
 
-Every event follows NIP-59 exactly:
+Every event follows NIP-59, except that no timestamp is tweaked: the rumor,
+the seal and the gift wrap all carry the real time they were made.
 
 1. Build the **rumor**: an unsigned event (kind 4360 or 4361) with
    `pubkey` set to the author and `id` computed as in NIP-01.
@@ -59,9 +65,11 @@ equals the rumor's `pubkey` and the agent npub it was given.
 | `p` | the recipient's hex pubkey |
 | `expiration` | [NIP-40](https://github.com/nostr-protocol/nips/blob/master/40.md): snapshot time + 5 days; wake time + 60 seconds |
 
-NIP-59 backdates the wrap's `created_at` by up to two days, so readers
-subscribe with `since` two days earlier than they need and take the real time
-from the rumor.
+NIP-59 suggests backdating a wrap's `created_at` to hide when it was sent.
+HomeData does not: a snapshot every few minutes already says when the agent
+is running, so backdating would hide nothing and would only make readers look
+two days further back. A wrap's `created_at` is when it was made, and readers
+filter with `since` exactly as far back as they need.
 
 ## Relays
 
@@ -105,6 +113,7 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `snapshot_id` | uuid4 | one per snapshot, shared by its parts |
 | `taken_at` | time | when the agent assembled the snapshot |
 | `home` | string | the HomeKit home's name |
+| `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
 | `devices` | array | one entry per HomeKit accessory, below |
 
@@ -117,8 +126,8 @@ A **device**:
 | `room` | string | `HMAccessory.room.name` |
 | `manufacturer`, `model` | string \| null | from the accessory |
 | `category` | string | `HMAccessoryCategory.categoryType` (a HAP UUID) |
-| `reachable` | bool | `HMAccessory.isReachable` |
-| `battery` | object \| null | from the Battery service: `level` (%), `low` (bool), `charging` (bool \| null); `null` when there is none |
+| `reachable` | bool | `HMAccessory.isReachable`; `false` when none of its reads answered (see Reads) |
+| `battery` | object \| null | from the Battery service: `level` (%), `low` (bool), `charging` (bool \| null); `null` when there is none or the device did not answer |
 | `readings` | array | every readable characteristic of every other service, below |
 
 A **reading** is one readable HomeKit characteristic, handled generically:
@@ -131,14 +140,29 @@ appears without an app update.
 | `service_type` | string | `HMService.serviceType` (HAP UUID) |
 | `characteristic_type` | string | `HMCharacteristic.characteristicType` (HAP UUID); readers map it to a meaning |
 | `name` | string | `localizedDescription`, for people only; never a key |
-| `value` | number \| bool \| string \| null | the last value HomeKit gave; discrete states (contact, occupancy, lock state…) are their HAP integer |
+| `value` | number \| bool \| string \| null | the value HomeKit gave in this snapshot's reads; discrete states (contact, occupancy, lock state…) are their HAP integer |
 | `format` | string | `HMCharacteristicMetadata.format` (`bool`, `uint8`, `float`, `string`…) |
 | `unit` | string \| null | from the metadata: `°C`, `°F`, `%`, `deg`, `lx`, `s`, `µg/m³`, `ppm`; `null` when unitless |
-| `observed_at` | time | when the agent last received this value from HomeKit |
+| `observed_at` | time | when this value arrived from HomeKit, during this snapshot's reads |
 
 The Accessory Information service becomes the device's own fields (its
 serial number is not published), and the Battery service becomes `battery`.
 Write-only characteristics have no value and are not readings.
+
+### Reads
+
+Flaky and unreachable accessories are common in homes, so nothing waits on
+one. For each snapshot the agent reads every readable characteristic of
+every accessory at once and waits at most 4 seconds, then publishes what
+has answered:
+
+- A characteristic whose read failed or had not answered by the deadline is
+  left out of `readings`. A reading is never sent with a value or
+  `observed_at` from an earlier snapshot's reads.
+- An accessory none of whose reads answered goes out with
+  `reachable: false`, `battery: null` and no readings.
+- Late answers are ignored; the next snapshot reads again. The publish timer
+  and wake answers therefore never wait more than the deadline on HomeKit.
 
 ### device_id
 
@@ -188,6 +212,10 @@ subscription.
 - The agent publishes only to Nostr relays. It never pushes to a reader's
   endpoint.
 - History is whatever unexpired wraps the relays hold: up to 5 days.
+- A reader that serves snapshots to others (HomeData-mcp, a FolioSteward
+  peer) gives a home's snapshots only to a caller whose npub is in that
+  snapshot's `owners`. The list is inside the rumor, and the seal proves the
+  agent wrote it, so it needs no other source of truth.
 
 ## Versioning
 
@@ -218,6 +246,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "snapshot_id": "d2ef82e2-345a-4b30-936b-4d558a6e4659",
   "taken_at": "2026-12-28T23:20:00Z",
   "home": "Farmhouse",
+  "owners": ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"],
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
   "devices": [
     {
@@ -266,7 +295,7 @@ On the relays, each reader receives its own wrap:
 {
   "kind": 1059,
   "pubkey": "<one-time random key>",
-  "created_at": 1798391234,
+  "created_at": 1798500002,
   "tags": [["p", "<reader pubkey>"], ["expiration", "1798932000"]],
   "content": "<NIP-44: the kind 13 seal, whose content is NIP-44: the rumor>",
   "id": "…",

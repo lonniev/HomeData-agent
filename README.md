@@ -10,3 +10,46 @@ read it; [HomeData-mcp](https://github.com/lonniev/HomeData-mcp) is one such
 reader. The agent never controls a device.
 
 The wire format is the agent's to define: see [SPEC.md](SPEC.md).
+
+## What is here
+
+| Path | What it is |
+|---|---|
+| `HomeData.xcodeproj` | the app project, checked in like Pricing Studio's |
+| `HomeData/` | the SwiftUI app: settings, the HomeKit reader and the publish loop |
+| `LocalPackages/HomeDataKit` | the spec as code, unit-tested without HomeKit |
+| `SPEC.md` | the wire format |
+
+HomeDataKit has two libraries. **HomeDataCore** has no Apple-only imports: the
+snapshot JSON, the uuid5 `device_id`, splitting a snapshot into parts under the
+NIP-44 limit, the wake rules and expiry. **HomeDataNostr** builds and opens the
+gift wraps with [rust-nostr's Swift SDK](https://github.com/rust-nostr/nostr-sdk-swift)
+(the library and minor version tollbooth-dpyc verifies with), talks to the
+relays, and keeps the agent's key in the Keychain.
+
+## Building it in Xcode
+
+1. Open `HomeData.xcodeproj` in Xcode 26 or later. Xcode fetches the Swift
+   packages on first open.
+2. The target signs automatically on the Tollbooth DPYC™ team (`JHPQNMW73Z`).
+   The HomeKit capability needs an Apple developer team: HomeKit will not run
+   unsigned, and a personal team must have HomeKit enabled for the bundle id
+   `com.tollbooth.dpyc.HomeData`.
+3. Pick **My Mac (Mac Catalyst)** or an iPad and run. On first launch, allow
+   HomeKit access when asked. The usage text says the app reads sensors and
+   never controls a device.
+4. Copy the agent's npub into each reader, add the readers' npubs to the app,
+   and check the relays.
+
+The app publishes only while it is running. On an iPad that means staying in
+the foreground, so a dedicated iPad on power works best; on a Mac, leave it open.
+
+To run the unit tests without Xcode: `swift test --package-path LocalPackages/HomeDataKit`.
+HomeDataCore's tests run on Linux too; HomeDataNostr is built only on Apple
+platforms, where rust-nostr's binary is.
+
+CI (`.github/workflows/ci.yml`) builds the app for the iPadOS Simulator and Mac
+Catalyst, Debug and Release, without signing, and runs the package tests on
+macOS. Unsigned builds don't carry the HomeKit entitlement, so CI cannot show
+that HomeKit grants access. That takes a signed run on a real Mac or iPad.
+

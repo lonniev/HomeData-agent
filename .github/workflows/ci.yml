@@ -1,0 +1,104 @@
+# Commit-phase CI for PRs, modeled on tollbooth-pricing-studio's ci.yml: signing-free
+# builds on macOS that need no secrets (CODE_SIGNING_ALLOWED=NO).
+#
+# Without signing, the HomeKit entitlement is not embedded, so CI proves the app
+# compiles and links for iPadOS and Mac Catalyst, not that HomeKit grants access.
+# That needs a signed build on Lonnie's team (JHPQNMW73Z) on a real device.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-26
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_PATH" ]; then
+            echo "No Xcode 26.x found, trying latest available"
+            XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          fi
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm
+
+      - name: Build Debug (iPadOS Simulator, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Build Debug (Mac Catalyst, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -configuration Debug \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Build Release (iPadOS Simulator, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Build Release (Mac Catalyst, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+  # Host-free unit tests: the spec's logic lives in the HomeDataKit local package,
+  # so `swift test` runs it with no app host and no HomeKit. On macOS this includes
+  # HomeDataNostrTests, the gift-wrap round trips through rust-nostr's binary.
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_PATH" ]; then
+            echo "No Xcode 26.x found, trying latest available"
+            XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          fi
+          sudo xcode-select -s "$XCODE_PATH"
+          swift --version
+
+      - name: HomeDataKit unit tests (host-free)
+        run: swift test --package-path LocalPackages/HomeDataKit
