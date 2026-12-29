@@ -186,7 +186,7 @@ final class Agent {
                 problem = "Add the home's owner npub before anything is published."
                 return
             }
-            guard var (snapshot, placed) = await home.snapshot(owners: owners) else { return }
+            guard let (snapshot, placed) = await home.snapshot(owners: owners) else { return }
             let answering = pendingWakes
             pendingWakes = []
             devices = placed
