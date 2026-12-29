@@ -1,0 +1,217 @@
+# Release stage: TestFlight. Adapted from tollbooth-pricing-studio's testflight.yml.
+# A push to main builds, signs, and uploads to TestFlight, which reaches only
+# invited testers. HomeKit needs App Store or TestFlight signing, so this is how
+# the app gets onto a real iPad or Mac with HomeKit access.
+#
+# One App Store Connect app (com.tollbooth.dpyc.HomeData) carries both builds:
+#   ios - the iPadOS app (.ipa), signed with Apple Distribution + "HomeData AppStore".
+#   mac - the Mac Catalyst app (.pkg), signed with Apple Distribution +
+#         "HomeData Mac AppStore", and its installer package with a Mac Installer
+#         Distribution certificate. That certificate is separate from the Apple
+#         Distribution one, so the mac leg runs only once the
+#         MAC_INSTALLER_CERT_P12_BASE64 secret exists. Until then, the plan job
+#         leaves it out and says so.
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+    # Non-app changes (CI tooling, ASC scripts, docs) must not burn a build.
+    paths-ignore:
+      - ".github/**"
+      - "scripts/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          MAC_INSTALLER_CERT_P12_BASE64: ${{ secrets.MAC_INSTALLER_CERT_P12_BASE64 }}
+        run: |
+          ios='{"platform":"ios","destination":"generic/platform=iOS","profile":"HomeData AppStore","profile_ext":"mobileprovision","export_options":"ExportOptions-appstore.plist","package":"ipa","altool_type":"ios"}'
+          mac='{"platform":"mac","destination":"generic/platform=macOS,variant=Mac Catalyst","profile":"HomeData Mac AppStore","profile_ext":"provisionprofile","export_options":"ExportOptions-mac-appstore.plist","package":"pkg","altool_type":"macos"}'
+          if [ -n "$MAC_INSTALLER_CERT_P12_BASE64" ]; then
+            echo "matrix={\"include\":[$ios,$mac]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Mac Catalyst upload skipped: add the MAC_INSTALLER_CERT_P12_BASE64 and MAC_INSTALLER_CERT_PASSWORD secrets (a Mac Installer Distribution certificate) to enable it."
+            echo "matrix={\"include\":[$ios]}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: plan
+    name: build (${{ matrix.platform }})
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_PATH" ]; then
+            echo "No Xcode 26.x found, trying latest available"
+            XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          fi
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm
+
+      - name: Install signing certificates
+        env:
+          P12_BASE64: ${{ secrets.DISTRIBUTION_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DISTRIBUTION_CERT_PASSWORD }}
+          INSTALLER_P12_BASE64: ${{ matrix.platform == 'mac' && secrets.MAC_INSTALLER_CERT_P12_BASE64 || '' }}
+          INSTALLER_P12_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_INSTALLER_CERT_PASSWORD || '' }}
+        run: |
+          set -eo pipefail
+          KEYCHAIN_PATH=$RUNNER_TEMP/build.keychain
+          security create-keychain -p "" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "" $KEYCHAIN_PATH
+          import_p12() {
+            echo "$1" | base64 --decode > $RUNNER_TEMP/cert.p12
+            security import $RUNNER_TEMP/cert.p12 -k $KEYCHAIN_PATH \
+              -P "$2" -T /usr/bin/codesign -T /usr/bin/productbuild
+            rm -f $RUNNER_TEMP/cert.p12
+          }
+          import_p12 "$P12_BASE64" "$P12_PASSWORD"
+          if [ -n "$INSTALLER_P12_BASE64" ]; then
+            import_p12 "$INSTALLER_P12_BASE64" "$INSTALLER_P12_PASSWORD"
+          fi
+          security list-keychain -d user -s $KEYCHAIN_PATH
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k "" $KEYCHAIN_PATH
+
+      - name: Install provisioning profile
+        # Fetched fresh from the App Store Connect API by name, so a capability
+        # change (run provision-capabilities) takes effect on the next build.
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          PROFILE_NAME: ${{ matrix.profile }}
+        run: |
+          set -eo pipefail
+          pip3 install --quiet --break-system-packages pyjwt cryptography \
+            || pip3 install --quiet pyjwt cryptography
+          ASC_PRIVATE_KEY="$(echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode)"
+          export ASC_PRIVATE_KEY
+          pp_path="$RUNNER_TEMP/profile.provisionprofile"
+          python3 scripts/fetch_profile.py --profile-name "$PROFILE_NAME" --out "$pp_path"
+          decoded=$(security cms -D -i "$pp_path")
+          pp_uuid=$(/usr/libexec/PlistBuddy -c "Print UUID" /dev/stdin <<< "$decoded")
+          dest=~/Library/MobileDevice/Provisioning\ Profiles
+          mkdir -p "$dest"
+          cp "$pp_path" "$dest/$pp_uuid.${{ matrix.profile_ext }}"
+          echo "Installed '$PROFILE_NAME' ($pp_uuid)"
+
+      - name: Compute version
+        id: ver
+        run: |
+          # MARKETING_VERSION is read from project.pbxproj as-is; every build of
+          # it appears in TestFlight under one version, and CFBundleVersion =
+          # github.run_number makes each build unique (shared by both legs,
+          # which App Store Connect allows across platforms).
+          MARKETING=$(grep -E '^[[:space:]]+MARKETING_VERSION = ' HomeData.xcodeproj/project.pbxproj \
+            | sed 's/.*MARKETING_VERSION = //; s/;//; s/ //g' | sort -u)
+          if [ "$(printf '%s\n' "$MARKETING" | grep -c .)" -ne 1 ]; then
+            echo "::error::Debug and Release MARKETING_VERSION must be one value (found: ${MARKETING:-none})."
+            exit 1
+          fi
+          echo "marketing=$MARKETING" >> "$GITHUB_OUTPUT"
+          echo "Version $MARKETING (build ${{ github.run_number }})"
+
+      - name: Archive
+        # Sign at archive time so the HomeKit entitlement is baked into the
+        # binary; exportArchive does not add entitlements to an unsigned archive.
+        # The Release config signs manually with the profile named for each SDK.
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project HomeData.xcodeproj \
+            -scheme HomeData \
+            -configuration Release \
+            -destination "${{ matrix.destination }}" \
+            -archivePath $RUNNER_TEMP/HomeData.xcarchive \
+            -clonedSourcePackagesDirPath $RUNNER_TEMP/spm \
+            -skipPackagePluginValidation \
+            MARKETING_VERSION=${{ steps.ver.outputs.marketing }} \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: Export
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath $RUNNER_TEMP/HomeData.xcarchive \
+            -exportPath $RUNNER_TEMP/export \
+            -exportOptionsPlist ${{ matrix.export_options }}
+
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          API_PRIVATE_KEYS_DIR: ${{ runner.temp }}
+        run: |
+          set -eo pipefail
+          echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode \
+            > "$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          PACKAGE="$(ls "$RUNNER_TEMP"/export/*.${{ matrix.package }})"
+
+          # altool can print ERROR: and still exit 0, or print ERROR: lines and
+          # then UPLOAD SUCCEEDED; a retry can be a Redundant Binary Upload of this
+          # same build. scripts/altool_upload.py decides. Retry transient failures.
+          attempts=3
+          delay=30
+          for n in $(seq 1 "$attempts"); do
+            echo "::group::altool upload attempt $n/$attempts"
+            set +e
+            out="$(xcrun altool --upload-app \
+              --type ${{ matrix.altool_type }} \
+              --file "$PACKAGE" \
+              --apiKey "$ASC_KEY_ID" \
+              --apiIssuer "$ASC_ISSUER_ID" 2>&1)"
+            code=$?
+            set -e
+            printf '%s\n' "$out"
+            echo "::endgroup::"
+            printf '%s\n' "$out" > "$RUNNER_TEMP/altool-out.txt"
+            if python3 scripts/altool_upload.py check \
+                 --build "${{ github.run_number }}" \
+                 --exit-code "$code" \
+                 --log "$RUNNER_TEMP/altool-out.txt"; then
+              echo "Build delivered to App Store Connect."
+              exit 0
+            fi
+            echo "::warning::altool upload attempt $n did NOT deliver (exit=$code)."
+            [ "$n" -lt "$attempts" ] && { echo "Retrying in ${delay}s…"; sleep "$delay"; }
+          done
+          echo "::error::altool failed to deliver the build after ${attempts} attempts. Most common cause of 'Failed to determine the Apple ID from Bundle ID': no App Store Connect app record for com.tollbooth.dpyc.HomeData yet, or a pending agreement in App Store Connect → Business."
+          exit 1
+
+      - name: Clean up secrets
+        if: always()
+        run: |
+          rm -f $RUNNER_TEMP/cert.p12 $RUNNER_TEMP/profile.provisionprofile
+          rm -f $RUNNER_TEMP/AuthKey_*.p8
+          security delete-keychain $RUNNER_TEMP/build.keychain 2>/dev/null || true

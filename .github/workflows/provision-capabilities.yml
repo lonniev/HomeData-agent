@@ -1,0 +1,37 @@
+name: Provision App ID and profiles
+
+# Run by hand: once before the first TestFlight build, and again after any
+# change to HomeData/HomeData.entitlements. Registers com.tollbooth.dpyc.HomeData
+# if needed, enables HomeKit on it, and (re)creates both App Store profiles.
+# testflight.yml fetches them by name on every build, so no profile secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: pip install --quiet pyjwt cryptography
+      - name: Register App ID, enable capabilities, regenerate profiles
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -eo pipefail
+          ASC_PRIVATE_KEY="$(echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode)"
+          export ASC_PRIVATE_KEY
+          python scripts/provision_capabilities.py \
+            --bundle-id com.tollbooth.dpyc.HomeData \
+            --app-name HomeData \
+            --entitlements HomeData/HomeData.entitlements \
+            --profile "HomeData AppStore=IOS_APP_STORE" \
+            --profile "HomeData Mac AppStore=MAC_CATALYST_APP_STORE"

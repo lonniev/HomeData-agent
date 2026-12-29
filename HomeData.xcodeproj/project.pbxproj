@@ -14,6 +14,7 @@
 		AAA305C7464FA96D1726BF49 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381AEDE163EC365C57F50364 /* Settings.swift */; };
 		ADF8117419C565D924F90DB2 /* HomeDataNostr in Frameworks */ = {isa = PBXBuildFile; productRef = 8CD4F19E13337F7EE456C324 /* HomeDataNostr */; };
 		B963A18D64DADDD06CFD54F7 /* HomeDataCore in Frameworks */ = {isa = PBXBuildFile; productRef = 067321D1152B97649F41098C /* HomeDataCore */; };
+		DF00DB736421DBD6231544DB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 43FC512ECEF4EC8D09B980FE /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +26,7 @@
 		905D14EA557BF44FC635FAB9 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AE429987BF91E0ACD8EF0979 /* HomeDataKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HomeDataKit; path = LocalPackages/HomeDataKit; sourceTree = SOURCE_ROOT; };
 		EE80884D6021D5CEAAF173AC /* HomeData.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HomeData.entitlements; sourceTree = "<group>"; };
+		43FC512ECEF4EC8D09B980FE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +63,7 @@
 			isa = PBXGroup;
 			children = (
 				007B9E9F6751459FF2FE6086 /* Agent.swift */,
+				43FC512ECEF4EC8D09B980FE /* Assets.xcassets */,
 				905D14EA557BF44FC635FAB9 /* ContentView.swift */,
 				EE80884D6021D5CEAAF173AC /* HomeData.entitlements */,
 				1B8C082C474FA1A98C4CDD55 /* HomeDataApp.swift */,
@@ -87,6 +90,7 @@
 			buildPhases = (
 				84E156676D937B632B9AC2DD /* Sources */,
 				ACBC13038E1575890239F313 /* Frameworks */,
+				BACAD3743DAC115ED2286BEB /* Resources */,
 			);
 			buildRules = (
 			);
@@ -137,6 +141,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BACAD3743DAC115ED2286BEB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DF00DB736421DBD6231544DB /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		84E156676D937B632B9AC2DD /* Sources */ = {
@@ -283,6 +298,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = HomeData;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHomeKitUsageDescription = "HomeData reads the sensors in your Home and publishes encrypted snapshots to the readers you allow. It never controls a device.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -309,12 +326,16 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = HomeData/HomeData.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = JHPQNMW73Z;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = HomeData;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHomeKitUsageDescription = "HomeData reads the sensors in your Home and publishes encrypted snapshots to the readers you allow. It never controls a device.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -328,6 +349,8 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.tollbooth.dpyc.HomeData;
 				PRODUCT_NAME = HomeData;
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "HomeData AppStore";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "HomeData Mac AppStore";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = YES;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
