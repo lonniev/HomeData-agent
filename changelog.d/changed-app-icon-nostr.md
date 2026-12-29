@@ -1,0 +1,1 @@
+- The app icon lifts the humidity droplet so it lines up vertically with the thermometer, and adds a small Nostr ostrich badge with the word "Nostr" in the top-right corner. At 16 and 32 pt the Mac icons use a simplified version with a larger badge and no word. `scripts/make_app_icon.py` regenerates the whole set.
