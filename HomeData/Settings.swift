@@ -34,6 +34,10 @@ struct Settings: Codable, Equatable {
 
     private static let key = "settings"
 
+    private enum CodingKeys: String, CodingKey {
+        case owners, readers, relays, publishInterval, agentNip05, selection
+    }
+
     init() {}
 
     /// Settings saved before NIP-05 aliases kept owners and readers as plain
