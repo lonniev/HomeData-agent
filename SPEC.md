@@ -18,10 +18,11 @@ reader allowlist.
 The agent has its own Nostr key. It is generated on first launch, kept in the
 device's Keychain, and never leaves the device. Its npub is shown in the app
 for copying into readers. A home is a HomeKit home, not an app install.
-Each agent install publishes one, the first one HomeKit lists. Several
-devices (a Mac and an iPad, for example) can publish snapshots for the same
-home. Each snapshot names that home in `home` (below), and agents on one
-Apple ID give it the same `home.id` (see Home id).
+Each agent install reads one, the first one HomeKit lists. Several devices
+(a Mac and an iPad, for example) can run the agent for the same home, but
+only one of them publishes it at a time (see One publisher per Home). Each
+snapshot names that home in `home` (below), and agents on one Apple ID
+give it the same `home.id` (see Home id).
 
 The **reader allowlist** is a list of npubs kept in the app. A reader is any
 key on it, for example HomeData-mcp's operator npub or a person's own npub.
@@ -135,6 +136,7 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `taken_at` | time | when the agent assembled the snapshot |
 | `home` | object | `{id, name}` for the HomeKit home this snapshot is about. `id` is the HomeData home id (see Home id), an opaque UUID string: readers compare it exactly and never parse it. `name` is `HMHome.name` |
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
+| `readers` | array of hex pubkeys | the reader allowlist (see Keys), the same on every device of the Apple ID. A reader that serves snapshots to others may also serve them to these |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
 | `devices` | array | one entry per HomeKit accessory the homeowner included, below |
 
@@ -209,6 +211,44 @@ it is not synced. So the agent mints its own id:
 The id is shared only among devices on one Apple ID. A household member
 who publishes the same Home from another Apple ID gets a different id.
 
+### One publisher per Home
+
+One agent publishes each Home; the patron's other devices running the app
+stand by. A standing-by agent still reads HomeKit for its own dashboard, but
+opens no relay connection, publishes nothing and answers no wakes. iPadOS
+and iOS suspend the app when it leaves the screen, so an always-on Mac is
+the natural publisher.
+
+The devices agree on the publisher through the same iCloud key-value
+storage as the synced settings:
+
+1. Each install mints a device id (a uuid4, kept on the device, never the
+   agent npub) and announces itself under `agentDevice.<device id>`: its
+   id, name, kind (`mac`, `iPad` or `iPhone`), the home ids it sees and
+   when it last announced. It announces at launch and every publish
+   interval. Each device writes only its own key, so announcements never
+   overwrite each other.
+2. The patron may choose the publisher of a Home on any device. The choice
+   is stored under `publisher.<home id>` as `{deviceID, chosenAt}`.
+3. Every device elects the same publisher from what it has heard: the
+   choice, if there is one; otherwise the Mac with the smallest device id
+   among the devices that see the Home; otherwise the device with the
+   smallest device id. Electing never writes, so it cannot echo between
+   devices.
+4. If two devices choose at once, the later `chosenAt` wins, and on a tie
+   the smaller device id. The device whose choice wins writes it back; the
+   other lets its own go.
+5. A publisher stays elected even when it goes quiet. When it has not
+   announced for three publish intervals (at least 15 minutes, since iCloud
+   can take minutes to deliver), the other devices offer to take over. Taking
+   over is a choice like any other, made by hand, so publishing never flaps
+   between devices.
+
+Until a new device's first announcement reaches the others, two of them may
+briefly both publish. Readers lose nothing: they group snapshots by
+`home.id`, which every agent on the Apple ID shares, so a change of
+publisher keeps the same home, only from a different agent npub.
+
 ### device_id
 
 Like FieldData's `station_id`, a device id is a uuid5 so the same
@@ -265,11 +305,12 @@ subscription.
 - History is whatever unexpired wraps the relays hold: up to 5 days.
 - A reader that serves snapshots to others (HomeData-mcp, a FolioSteward
   peer) gives a home's snapshots only to a caller whose npub is in that
-  snapshot's `owners`. The list is inside the rumor, and the seal proves the
-  agent wrote it, so it needs no other source of truth.
+  snapshot's `owners` or `readers`. The lists are inside the rumor, and
+  the seal proves the agent wrote them, so they need no other source of
+  truth.
 - Snapshots that carry the same `home.id` are one home, even when several
-  agents published them. Different `home.id` values stay separate, even from
-  one agent. A snapshot with no `home.id` is grouped by the agent npub.
+  agents published them, as after a change of publisher. Different
+  `home.id` values stay separate, even from one agent. A snapshot with no `home.id` is grouped by the agent npub.
 
 ## Versioning
 
@@ -301,6 +342,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "taken_at": "2026-12-28T23:20:00Z",
   "home": {"id": "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", "name": "Farmhouse"},
   "owners": ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"],
+  "readers": ["b3c1d8a0e4f2765c9a1b0e3d5f7c2a4b6d8e0f1a3c5b7d9e2f4a6c8b0d1e3f5a"],
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
   "devices": [
     {

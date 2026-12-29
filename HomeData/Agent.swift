@@ -5,7 +5,8 @@ import NostrSDK
 import Observation
 
 /// Runs the agent: publishes a snapshot every interval and on each accepted
-/// wake, to the configured relays only.
+/// wake, to the configured relays only, when this device is the Home's
+/// publisher. Otherwise it stands by, reading the Home for the dashboard.
 @MainActor @Observable
 final class Agent {
     private(set) var npub = ""
@@ -18,6 +19,30 @@ final class Agent {
     private(set) var problem: String?
     /// The Home being published, with its HomeData id; `nil` when none is visible.
     private(set) var currentHome: HomeRef?
+    /// The agent installs on the patron's devices, this one included, as they
+    /// last announced themselves through iCloud.
+    private(set) var agentDevices: [AgentDevice] = []
+    /// The device that publishes the current Home (SPEC.md, "One publisher per Home").
+    private(set) var publisherID: String?
+
+    var isPublisher: Bool { publisherID == ThisDevice.id }
+
+    /// The devices that see the current Home, for the publisher picker.
+    var homeDevices: [AgentDevice] {
+        agentDevices.filter { device in currentHome?.id.map(device.homeIDs.contains) ?? false }
+            .sorted { $0.name < $1.name }
+    }
+
+    /// The publisher's name, for "Standing by, publishing from …".
+    var publisherName: String {
+        agentDevices.first { $0.id == publisherID }?.name ?? "a device that has not announced itself"
+    }
+
+    /// Whether this device may offer "Take over publishing" from a silent publisher.
+    var canTakeOver: Bool {
+        PublisherElection.canTakeOver(from: publisherID, by: ThisDevice.id, devices: agentDevices,
+                                      now: Date(), publishInterval: settings.publishInterval)
+    }
 
     var settings = Settings.load() {
         didSet {
@@ -79,6 +104,32 @@ final class Agent {
             }
         }
         refreshHome()
+        if elect() { restart() }
+    }
+
+    /// Makes `deviceID` the current Home's publisher on every device.
+    func choosePublisher(_ deviceID: String) {
+        guard let id = currentHome?.id else { return }
+        cloud.choose(PublisherChoice(deviceID: deviceID, chosenAt: Date()), home: id)
+        if elect() { restart() }
+    }
+
+    /// Tells the patron's other devices this one is running and which Home it sees.
+    private func announce() {
+        cloud.announce(AgentDevice(id: ThisDevice.id, name: ThisDevice.name, kind: ThisDevice.kind,
+                                   homeIDs: currentHome?.id.map { [$0] } ?? [], lastSeen: Date()))
+    }
+
+    /// Re-reads the announcements and the choice and elects the publisher.
+    /// Returns whether this device's role changed. Never writes, so another
+    /// device's change can never echo back and forth.
+    private func elect() -> Bool {
+        let wasPublisher = isPublisher
+        agentDevices = cloud.agentDevices()
+        publisherID = currentHome?.id.flatMap {
+            PublisherElection.publisher(ofHome: $0, devices: agentDevices, choice: cloud.publisherChoice(home: $0))
+        }
+        return isPublisher != wasPublisher
     }
 
     private func refreshHome() {
@@ -183,12 +234,47 @@ final class Agent {
             problem = "No Apple Home is visible. Allow HomeData in Settings › Privacy › HomeKit."
             return
         }
-        running = Task { await run(keys) }
+        running = Task {
+            announce()
+            _ = elect()
+            if isPublisher { await run(keys) } else { await standBy() }
+        }
+    }
+
+    /// Reads the Home for the dashboard every interval and announces this
+    /// device, while another device publishes. Opens no relay connection, so
+    /// it answers no wakes.
+    private func standBy() async {
+        problem = nil
+        link = nil
+        while true {
+            if let currentHome, let (_, placed) = await home.snapshot(of: currentHome, owners: [], readers: []) {
+                devices = placed
+            }
+            do {
+                try await Task.sleep(for: .seconds(settings.publishInterval))
+            } catch {
+                return
+            }
+            announce()
+            if elect() {
+                restart()
+                return
+            }
+        }
     }
 
     private func run(_ keys: Keys) async {
+        #if targetEnvironment(macCatalyst)
+        // Keeps App Nap from stretching the publish timer while the window is
+        // hidden or closed. The Mac may still sleep when idle.
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Publishing HomeData snapshots on schedule")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
+        #endif
         var listener: Task<Void, Never>?
         var ownLink: RelayLink?
+        var handingOver = false
         do {
             let link = try await RelayLink(relays: settings.relays)
             ownLink = link
@@ -200,6 +286,11 @@ final class Agent {
                 await publish(keys)
                 nextPublish = Date().addingTimeInterval(settings.publishInterval)
                 try await Task.sleep(for: .seconds(settings.publishInterval))
+                announce()
+                if elect() {
+                    handingOver = true
+                    break
+                }
             }
         } catch is CancellationError {
         } catch {
@@ -207,6 +298,7 @@ final class Agent {
         }
         listener?.cancel()
         await ownLink?.close()
+        if handingOver { restart() }
     }
 
     private func receive(_ wrap: Event, _ keys: Keys) {
@@ -224,19 +316,21 @@ final class Agent {
         publishing = true
         defer { publishing = false }
         repeat {
-            let owners = Self.keys(settings.owners).map { $0.toHex() }
+            let owners = HomeDataEvents.hexPubkeys(settings.owners.map(\.npub))
             guard !owners.isEmpty else {
                 problem = "Add the home's owner npub before anything is published."
                 return
             }
             refreshHome()
-            guard let currentHome, let (read, placed) = await home.snapshot(of: currentHome, owners: owners) else { return }
+            let readers = readerKeys
+            guard let currentHome, let (read, placed) = await home.snapshot(of: currentHome, owners: owners,
+                                                                            readers: readers.map { $0.toHex() })
+            else { return }
             var snapshot = read
             let answering = pendingWakes
             pendingWakes = []
             devices = placed
             snapshot.devices = settings.selection.included(placed)
-            let readers = readerKeys
             guard !readers.isEmpty else { continue }
             do {
                 try await link.publish(HomeDataEvents.snapshotWraps(snapshot, answering: answering,

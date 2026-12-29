@@ -6,6 +6,12 @@ import NostrSDK
 /// the signatures and the one-time keys are all the library's; nothing here
 /// hand-rolls cryptography.
 public enum HomeDataEvents {
+    /// Keys given as npubs or hex, as the hex pubkeys a snapshot's `owners`
+    /// and `readers` carry. A key that does not parse is left out.
+    public static func hexPubkeys(_ keys: [String]) -> [String] {
+        keys.compactMap { try? PublicKey.parse(publicKey: $0).toHex() }
+    }
+
     /// One gift wrap per part per reader. Each rumor is a kind 4360 dated
     /// `taken_at`; each wrap expires 5 days after `taken_at`.
     public static func snapshotWraps(_ snapshot: Snapshot, answering wakeIDs: [String],

@@ -12,22 +12,26 @@ public struct Snapshot: Codable, Equatable, Sendable {
     /// Hex pubkeys of the home's owners, at least one. Readers that serve
     /// snapshots to others serve them only to these.
     public var owners: [String]
+    /// Hex pubkeys of the readers the owners allow, as synced through iCloud.
+    /// A reader that serves snapshots to others may gate on these too.
+    public var readers: [String]
     public var agent: AgentInfo
     public var devices: [Device]
 
     public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: HomeRef, owners: [String],
-                agent: AgentInfo, devices: [Device]) {
+                readers: [String] = [], agent: AgentInfo, devices: [Device]) {
         self.v = HomeDataSpec.version
         self.snapshotID = snapshotID
         self.takenAt = takenAt
         self.home = home
         self.owners = owners
+        self.readers = readers
         self.agent = agent
         self.devices = devices
     }
 
     enum CodingKeys: String, CodingKey {
-        case v, home, owners, agent, devices
+        case v, home, owners, readers, agent, devices
         case snapshotID = "snapshot_id"
         case takenAt = "taken_at"
     }

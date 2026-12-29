@@ -1,5 +1,6 @@
 import Foundation
 import HomeDataCore
+import UIKit
 
 /// A pubkey the owner entered: kept as its npub, with the NIP-05 alias it was
 /// entered as, if any, for display. The npub is what signing and the
@@ -114,8 +115,36 @@ struct SyncedSetting {
     }
 }
 
-/// The patron's iCloud key-value storage: the synced settings, and each
-/// Home's HomeData id (SPEC.md, "Home id"). UserDefaults keeps the local
+/// This install of the agent as it names itself to the patron's other devices
+/// (SPEC.md, "One publisher per Home"). Its id is minted once and never synced.
+@MainActor
+enum ThisDevice {
+    static let id: String = {
+        let key = "agentDeviceID"
+        if let id = UserDefaults.standard.string(forKey: key) { return id }
+        let id = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(id, forKey: key)
+        return id
+    }()
+
+    static var kind: AgentDeviceKind {
+        #if targetEnvironment(macCatalyst)
+        .mac
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad ? .iPad : .iPhone
+        #endif
+    }
+
+    /// The device's name where the OS shares it, else "Mac", "iPad" or "iPhone".
+    static var name: String {
+        let name = UIDevice.current.name
+        return name.isEmpty || name == UIDevice.current.model ? kind.label : name
+    }
+}
+
+/// The patron's iCloud key-value storage: the synced settings, each Home's
+/// HomeData id (SPEC.md, "Home id"), and which device publishes each Home
+/// (SPEC.md, "One publisher per Home"). UserDefaults keeps the local
 /// copy, so everything works offline and without iCloud. The agent's key is
 /// never here: each device keeps its own agent identity.
 @MainActor
@@ -126,6 +155,12 @@ final class CloudSync {
     private let store = NSUbiquitousKeyValueStore.default
     private var homeIDs: HomeIDs
     private static let homeIDsKey = "homeIDs"
+    /// Each device announces itself under its own key, so announcements never overwrite each other.
+    private static let devicePrefix = "agentDevice."
+    private static let publisherPrefix = "publisher."
+    /// The publisher choices this device made, by home id, kept until another
+    /// device's choice settles over them.
+    private var ownChoices: [String: PublisherChoice] = [:]
 
     init() {
         homeIDs = UserDefaults.standard.data(forKey: Self.homeIDsKey)
@@ -147,6 +182,47 @@ final class CloudSync {
     func set(_ data: Data?, _ key: String) {
         guard let data, data != store.data(forKey: key) else { return }
         store.set(data, forKey: key)
+    }
+
+    /// Every agent install that has announced itself, this one included.
+    func agentDevices() -> [AgentDevice] {
+        store.dictionaryRepresentation.compactMap { key, value in
+            guard key.hasPrefix(Self.devicePrefix), let data = value as? Data else { return nil }
+            return try? JSONDecoder().decode(AgentDevice.self, from: data)
+        }
+    }
+
+    func announce(_ device: AgentDevice) {
+        set(Self.encoded(device), Self.devicePrefix + device.id)
+    }
+
+    /// The patron's choice of publisher for a Home; `nil` while none was made.
+    func publisherChoice(home id: String) -> PublisherChoice? {
+        store.data(forKey: Self.publisherPrefix + id).flatMap { try? JSONDecoder().decode(PublisherChoice.self, from: $0) }
+    }
+
+    func choose(_ choice: PublisherChoice, home id: String) {
+        ownChoices[id] = choice
+        set(Self.encoded(choice), Self.publisherPrefix + id)
+    }
+
+    /// When another device's choice arrives for a Home this device also chose
+    /// for, both settle on `PublisherChoice.settle`: this device writes its
+    /// own back if it wins, and lets it go if it loses.
+    private func settleChoices() {
+        for (id, mine) in ownChoices {
+            if PublisherChoice.settle(mine, publisherChoice(home: id)) == mine {
+                set(Self.encoded(mine), Self.publisherPrefix + id)
+            } else {
+                ownChoices[id] = nil
+            }
+        }
+    }
+
+    private static func encoded(_ value: some Encodable) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try? encoder.encode(value)
     }
 
     /// The Home with its HomeData id, minting and sharing one the first time
@@ -172,6 +248,7 @@ final class CloudSync {
     private func externalChange() {
         homeIDs.adopt(remoteHomeIDs)
         saveHomeIDs()
+        settleChoices()
         onExternalChange()
     }
 }
