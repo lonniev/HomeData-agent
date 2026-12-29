@@ -1,7 +1,8 @@
 import HomeDataCore
-#if targetEnvironment(macCatalyst)
-#endif
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import ServiceManagement
+#endif
 
 /// Settings, opened as a sheet from the dashboard's gear.
 struct SettingsView: View {
