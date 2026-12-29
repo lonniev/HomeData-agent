@@ -1,0 +1,1 @@
+- SPEC.md: a snapshot's `home` is `{id, name}`. `id` is an opaque UUID string that readers compare exactly and never parse. Several devices can publish the same home; readers group by `home.id`. A snapshot whose `home` is still a string (the name only) is grouped by the publishing agent's npub.

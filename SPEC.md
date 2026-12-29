@@ -17,7 +17,9 @@ reader allowlist.
 
 The agent has its own Nostr key. It is generated on first launch, kept in the
 device's Keychain, and never leaves the device. Its npub is shown in the app
-for copying into readers. One agent install publishes one home.
+for copying into readers. A home is a HomeKit home, not an app install.
+Several devices (a Mac and an iPad, for example) can publish snapshots for
+the same home. Each snapshot names that home in `home` (below).
 
 The **reader allowlist** is a list of npubs kept in the app. A reader is any
 key on it, for example HomeData-mcp's operator npub or a person's own npub.
@@ -123,7 +125,7 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `v` | int | spec major version (`1`) |
 | `snapshot_id` | uuid4 | one per snapshot, shared by its parts |
 | `taken_at` | time | when the agent assembled the snapshot |
-| `home` | string | the HomeKit home's name |
+| `home` | object | `{id, name}` for the HomeKit home this snapshot is about. `id` is an opaque UUID string: readers compare it exactly and never parse it. `name` is the home's name. Older snapshots may carry `home` as a string (the name only); a reader then groups those snapshots by the publishing agent's npub |
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
 | `devices` | array | one entry per HomeKit accessory the homeowner included, below |
@@ -229,6 +231,9 @@ subscription.
   peer) gives a home's snapshots only to a caller whose npub is in that
   snapshot's `owners`. The list is inside the rumor, and the seal proves the
   agent wrote it, so it needs no other source of truth.
+- Snapshots that carry the same `home.id` are one home, even when several
+  agents published them. Different `home.id` values stay separate, even from
+  one agent. A snapshot with no `home.id` is grouped by the agent npub.
 
 ## Versioning
 
@@ -258,7 +263,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "v": 1,
   "snapshot_id": "d2ef82e2-345a-4b30-936b-4d558a6e4659",
   "taken_at": "2026-12-28T23:20:00Z",
-  "home": "Farmhouse",
+  "home": {"id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "name": "Farmhouse"},
   "owners": ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"],
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
   "devices": [
