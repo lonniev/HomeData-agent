@@ -63,6 +63,17 @@ public enum HomeDataEvents {
             .finalize(signer: agent)
     }
 
+    /// The agent's public profile (kind 0, NIP-01): its name, a short about,
+    /// and its NIP-05 identifier when one is set. Published at startup and when
+    /// the identifier changes, never on a publish tick.
+    public static func profile(nip05: String, agent: Keys) throws -> Event {
+        let record = MetadataRecord(
+            name: "HomeData agent",
+            about: "Publishes this home's HomeKit sensor snapshots, encrypted to allowlisted readers.",
+            nip05: nip05.isEmpty ? nil : nip05)
+        return try Metadata.fromRecord(r: record).finalize(signer: agent)
+    }
+
     static func timestamp(_ date: Date) -> Timestamp {
         Timestamp.fromSecs(secs: UInt64(date.timeIntervalSince1970))
     }

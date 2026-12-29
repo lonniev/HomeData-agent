@@ -27,14 +27,20 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     /// Reads every readable characteristic now and assembles the snapshot from
     /// whatever answered within the read deadline, so a flaky accessory never
     /// holds up the snapshot, the publish timer or a wake.
-    func snapshot(owners: [String]) async -> Snapshot? {
+    /// The snapshot with every device, and each device with its room's id, so
+    /// the caller can leave out the devices the homeowner excluded.
+    func snapshot(owners: [String]) async -> (snapshot: Snapshot, devices: [PlacedDevice])? {
         guard let home else { return nil }
         let answered = await read(home)
         let info = Bundle.main.infoDictionary
         let agent = AgentInfo(version: info?["CFBundleShortVersionString"] as? String ?? "",
                               platform: ProcessInfo.processInfo.isMacCatalystApp ? "macCatalyst" : "iPadOS")
-        return Snapshot(takenAt: Date(), home: home.name, owners: owners, agent: agent,
-                        devices: home.accessories.map { device($0, answered) })
+        let placed = home.accessories.map {
+            PlacedDevice(device: device($0, answered), roomID: $0.room?.uniqueIdentifier.uuidString.lowercased())
+        }
+        let snapshot = Snapshot(takenAt: Date(), home: home.name, owners: owners, agent: agent,
+                                devices: placed.map(\.device))
+        return (snapshot, placed)
     }
 
     /// Asks every readable characteristic for its value at once and returns when
