@@ -7,8 +7,9 @@ reader asks for a fresh one. This spec belongs to the publisher; readers
 (HomeData-mcp, a FolioSteward peer, any Nostr client) implement it from here.
 
 The agent is monitor-only. It publishes whatever HomeKit makes readable and
-never writes to a device. It does not filter: who may read is decided only by
-the reader allowlist.
+never writes to a device. It does not filter by sensor type; the homeowner can
+only leave out whole devices or rooms. Who may read is decided only by the
+reader allowlist.
 
 ## Keys
 
@@ -30,7 +31,9 @@ be a reader, and a reader need not be an owner.
 
 | Kind | Name | Where it appears |
 |---|---|---|
-| `1059` | Gift wrap ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)) | the only kind on the relays |
+| `0` | Profile (NIP-01) | public, the agent's name and NIP-05 |
+| `10002` | Relay list (NIP-65) | public, the agent's relays |
+| `1059` | Gift wrap ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)) | snapshots and wakes, wrapped |
 | `13` | Seal (NIP-59) | inside a gift wrap |
 | `4360` | HomeData snapshot | rumor inside a seal, agent → reader |
 | `4361` | HomeData wake | rumor inside a seal, reader → agent |
@@ -39,7 +42,7 @@ be a reader, and a reader need not be an owner.
 [registry of kinds](https://github.com/nostr-protocol/registry-of-kinds) as
 of 2026-12-28. Both are regular, not replaceable: each snapshot is a record
 of one moment, and history is the unexpired wraps on the relays. They never appear on a relay
-in the clear, so relays see only kind 1059.
+in the clear, so relays see snapshots and wakes only as kind 1059.
 
 ## Encryption
 
@@ -76,6 +79,12 @@ filter with `since` exactly as far back as they need.
 The agent publishes to a relay set configured in the app, and publishes that
 set as its [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)
 kind 10002 list, so a reader can find the relays from the agent's npub alone.
+
+The agent also publishes its public profile, a [NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md)
+kind 0 with `name` "HomeData agent", a short `about`, and `nip05` when the
+owner set the agent's NIP-05 in the app. It goes out at startup and when that
+setting or the relays change, never on a publish tick. Kind 0 and kind 10002
+are the only events the agent publishes in the clear.
 Readers send wakes to the same relays.
 
 | Who | Filter |
@@ -115,7 +124,9 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `home` | string | the HomeKit home's name |
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
-| `devices` | array | one entry per HomeKit accessory, below |
+| `devices` | array | one entry per HomeKit accessory the homeowner included, below |
+
+The snapshot carries only devices the homeowner included; excluded devices and devices in excluded rooms are left out entirely.
 
 A **device**:
 

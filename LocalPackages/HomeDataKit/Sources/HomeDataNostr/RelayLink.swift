@@ -44,7 +44,28 @@ public final class RelayLink {
         }
     }
 
+    /// Whether each relay is connected now, for the dashboard.
+    public func health() async -> [RelayHealth] {
+        var health: [RelayHealth] = []
+        for (_, relay) in await client.relays() {
+            health.append(RelayHealth(url: relay.url().description, connected: relay.status() == .connected))
+        }
+        return health.sorted { $0.url < $1.url }
+    }
+
     public func close() async {
         await client.shutdown()
+    }
+}
+
+/// One relay and whether the agent is connected to it.
+public struct RelayHealth: Equatable, Sendable, Identifiable {
+    public var url: String
+    public var connected: Bool
+    public var id: String { url }
+
+    public init(url: String, connected: Bool) {
+        self.url = url
+        self.connected = connected
     }
 }

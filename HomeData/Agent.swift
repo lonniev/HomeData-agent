@@ -10,13 +10,22 @@ import Observation
 final class Agent {
     private(set) var npub = ""
     private(set) var lastPublished: Date?
-    private(set) var devices: [Device] = []
+    private(set) var nextPublish: Date?
+    /// Every device in the home as of the last snapshot, excluded ones included,
+    /// so the dashboard can show and toggle them.
+    private(set) var devices: [PlacedDevice] = []
+    private(set) var relays: [RelayHealth] = []
     private(set) var problem: String?
 
     var settings = Settings.load() {
         didSet {
             settings.save()
-            if settings.relays != oldValue.relays { restart() }
+            if settings.relays != oldValue.relays {
+                restart()
+                publishProfile()
+            } else if settings.agentNip05 != oldValue.agentNip05 {
+                publishProfile()
+            }
         }
     }
 
@@ -29,8 +38,13 @@ final class Agent {
     private var keys: Keys?
     private var link: RelayLink?
     private var running: Task<Void, Never>?
+    private var profileTask: Task<Void, Never>?
     private var pendingWakes: [String] = []
     private var publishing = false
+
+    private static let resolver = KeyResolver { text in
+        try? PublicKey.parse(publicKey: text).toHex()
+    }
 
     init() {
         do {
@@ -41,20 +55,40 @@ final class Agent {
             problem = "The agent's key could not be loaded from the Keychain: \(error)"
         }
         home.onHomesChange = { [weak self] in self?.restart() }
+        publishProfile()
     }
 
-    func addOwner(_ text: String) throws {
-        let npub = try Self.npub(text)
-        if !settings.owners.contains(npub) { settings.owners.append(npub) }
+    /// Adds an owner given as an npub, a hex pubkey, or a NIP-05 alias.
+    func addOwner(_ text: String) async throws {
+        try await add(text, to: \.owners)
     }
 
-    func addReader(_ text: String) throws {
-        let npub = try Self.npub(text)
-        if !settings.readers.contains(npub) { settings.readers.append(npub) }
+    /// Adds a reader given as an npub, a hex pubkey, or a NIP-05 alias.
+    func addReader(_ text: String) async throws {
+        try await add(text, to: \.readers)
     }
 
-    private static func npub(_ text: String) throws -> String {
-        try PublicKey.parse(publicKey: text.trimmingCharacters(in: .whitespaces)).toBech32()
+    private func add(_ text: String, to list: WritableKeyPath<Settings, [KeyEntry]>) async throws {
+        let resolved = try await Self.resolver.resolve(text)
+        let entry = KeyEntry(npub: try PublicKey.parse(publicKey: resolved.hex).toBech32(), alias: resolved.alias)
+        if let index = settings[keyPath: list].firstIndex(where: { $0.npub == entry.npub }) {
+            if entry.alias != nil { settings[keyPath: list][index].alias = entry.alias }
+        } else {
+            settings[keyPath: list].append(entry)
+        }
+    }
+
+    /// Sets the agent's own NIP-05 identifier, or clears it when `text` is empty.
+    /// Only the form is checked; the domain decides whether it points here.
+    func setAgentNip05(_ text: String) throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            settings.agentNip05 = ""
+        } else if let identifier = Nip05Identifier.parse(trimmed) {
+            settings.agentNip05 = identifier.display
+        } else {
+            throw KeyLookupError.malformed(trimmed)
+        }
     }
 
     func addRelay(_ text: String) throws {
@@ -63,14 +97,44 @@ final class Agent {
         if !settings.relays.contains(relay) { settings.relays.append(relay) }
     }
 
+    func setDevice(_ deviceID: String, included: Bool) {
+        settings.selection.setDevice(deviceID, included: included)
+    }
+
+    func setRoom(_ roomID: String, included: Bool) {
+        settings.selection.setRoom(roomID, included: included)
+    }
+
+    /// Reads each relay's connection state for the dashboard.
+    func refreshRelays() async {
+        relays = await link?.health() ?? settings.relays.map { RelayHealth(url: $0, connected: false) }
+    }
+
     private var readerKeys: [PublicKey] { Self.keys(settings.readers) }
 
-    private static func keys(_ npubs: [String]) -> [PublicKey] {
-        npubs.compactMap { try? PublicKey.parse(publicKey: $0) }
+    private static func keys(_ entries: [KeyEntry]) -> [PublicKey] {
+        entries.compactMap { try? PublicKey.parse(publicKey: $0.npub) }
+    }
+
+    /// Publishes the agent's kind 0 profile once, on its own short connection:
+    /// at startup, and when its NIP-05 or the relays change. Never on a publish tick.
+    private func publishProfile() {
+        guard let keys else { return }
+        profileTask?.cancel()
+        let relays = settings.relays
+        let nip05 = settings.agentNip05
+        profileTask = Task {
+            guard let link = try? await RelayLink(relays: relays) else { return }
+            if !Task.isCancelled, let profile = try? HomeDataEvents.profile(nip05: nip05, agent: keys) {
+                try? await link.publish([profile])
+            }
+            await link.close()
+        }
     }
 
     private func restart() {
         running?.cancel()
+        nextPublish = nil
         guard let keys else { return }
         guard home.hasHome else {
             problem = "No Apple Home is visible. Allow HomeData in Settings › Privacy › HomeKit."
@@ -91,6 +155,7 @@ final class Agent {
             listener = Task { for await wrap in wraps { receive(wrap, keys) } }
             while true {
                 await publish(keys)
+                nextPublish = Date().addingTimeInterval(settings.publishInterval)
                 try await Task.sleep(for: .seconds(settings.publishInterval))
             }
         } catch is CancellationError {
@@ -121,10 +186,12 @@ final class Agent {
                 problem = "Add the home's owner npub before anything is published."
                 return
             }
-            guard let snapshot = await home.snapshot(owners: owners) else { return }
+            guard let (read, placed) = await home.snapshot(owners: owners) else { return }
+            var snapshot = read
             let answering = pendingWakes
             pendingWakes = []
-            devices = snapshot.devices
+            devices = placed
+            snapshot.devices = settings.selection.included(placed)
             let readers = readerKeys
             guard !readers.isEmpty else { continue }
             do {

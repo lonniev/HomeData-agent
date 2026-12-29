@@ -1,0 +1,3 @@
+- Settings accepts NIP-05 aliases (such as `name@example.com`, `_@example.com` or a bare domain) wherever an npub goes, resolves them to the pubkey, and shows the alias with its short npub beneath. An optional Agent NIP-05 is published in the agent's kind 0 profile at startup and when it changes.
+- The app opens on a status dashboard: the agent's identity, last publish with the year, next publish, relay health, and rooms with device tiles like Apple's Home app. Settings moves to a sheet behind a gear button.
+- The homeowner can exclude a room or a single device from the dashboard; excluded devices are left out of published snapshots entirely, and new devices start included.
