@@ -35,7 +35,8 @@ targets += [
 
 let package = Package(
     name: "HomeDataKit",
-    platforms: [.macOS(.v14), .iOS(.v17), .macCatalyst(.v17)],
+    // Mac Catalyst 26.5 is the floor rust-nostr 0.45.2's Catalyst slice is built for.
+    platforms: [.macOS(.v14), .iOS(.v17), .macCatalyst("26.5")],
     products: products,
     dependencies: dependencies,
     targets: targets
