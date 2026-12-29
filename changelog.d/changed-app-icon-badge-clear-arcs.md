@@ -1,0 +1,1 @@
+- At 16 and 32 pt the Mac icon's Nostr badge is smaller and tucked into the top-right corner, so it no longer covers the signal arcs.

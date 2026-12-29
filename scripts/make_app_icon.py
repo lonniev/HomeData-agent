@@ -37,9 +37,10 @@ BADGE_POS = (818, 50)
 WORD_WIDTH = 176
 WORD_GAP = 14
 
-# Simplified small-size master: a larger badge and no word.
-SMALL_BADGE_SIZE = 380
-SMALL_BADGE_POS = (600, 44)
+# Simplified small-size master: a larger badge and no word, kept clear of the
+# signal arcs (which end at x=757 on the source artwork).
+SMALL_BADGE_SIZE = 244
+SMALL_BADGE_POS = (772, 8)
 SMALL_MAX_POINTS = 32
 
 
