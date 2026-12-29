@@ -2,8 +2,9 @@ import Foundation
 import HomeDataCore
 import HomeKit
 
-/// The app's only HomeKit code. It reads the home and turns it into SPEC.md
-/// devices; it never writes a characteristic.
+/// The app's HomeKit reads. It reads the home and turns it into SPEC.md
+/// devices; snapshots never write a characteristic. The homeowner's local
+/// controls live in HomeControl.swift.
 @MainActor
 final class HomeReader: NSObject, HMHomeManagerDelegate {
     var onHomesChange: () -> Void = {}
@@ -16,7 +17,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
     }
 
     /// One install publishes one home: the first one HomeKit lists.
-    private var home: HMHome? { manager.homes.first }
+    var home: HMHome? { manager.homes.first }
 
     var hasHome: Bool { home != nil }
 
@@ -117,8 +118,4 @@ final class HomeReader: NSObject, HMHomeManagerDelegate {
         HMCharacteristicMetadataUnitsMicrogramsPerCubicMeter: "µg/m³",
         HMCharacteristicMetadataUnitsPartsPerMillion: "ppm",
     ]
-}
-
-private extension HMCharacteristic {
-    var isReadable: Bool { properties.contains(HMCharacteristicPropertyReadable) }
 }

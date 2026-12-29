@@ -7,7 +7,9 @@ reader asks for a fresh one. This spec belongs to the publisher; readers
 (HomeData-mcp, a FolioSteward peer, any Nostr client) implement it from here.
 
 The agent is monitor-only. It publishes whatever HomeKit makes readable and
-never writes to a device. It does not filter by sensor type; the homeowner can
+never writes to a device. The app's local On/Off and
+Identify controls, for confirming which physical device is which, are not
+part of this protocol and publish nothing. It does not filter by sensor type; the homeowner can
 only leave out whole devices or rooms. Who may read is decided only by the
 reader allowlist.
 
