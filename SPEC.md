@@ -33,7 +33,7 @@ stay readable until they expire (see below).
 4360 and 4361 are in the regular range (1000–9999) and are not in the
 [registry of kinds](https://github.com/nostr-protocol/registry-of-kinds) as
 of 2026-12-28. Both are regular, not replaceable: each snapshot is a record
-of one moment, and history is kept by readers. They never appear on a relay
+of one moment, and history is the unexpired wraps on the relays. They never appear on a relay
 in the clear, so relays see only kind 1059.
 
 ## Encryption
@@ -70,7 +70,7 @@ set as its [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)
 kind 10002 list, so a reader can find the relays from the agent's npub alone.
 Readers send wakes to the same relays.
 
-| Who | Subscribes to |
+| Who | Filter |
 |---|---|
 | reader | `{"kinds": [1059], "#p": ["<reader pubkey>"]}` |
 | agent | `{"kinds": [1059], "#p": ["<agent pubkey>"]}` |
