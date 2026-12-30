@@ -68,7 +68,7 @@ struct SettingsView: View {
 
                 PublisherSection()
 
-                LocationSection(precision: $agent.settings.locationPrecision, locator: agent.locator)
+                LocationSection(precision: $agent.settings.locationPrecision)
             }
             .navigationTitle("Settings")
             .toolbar {
@@ -139,10 +139,10 @@ private struct PublisherSection: View {
     }
 }
 
-/// How precisely snapshots say where this agent runs, and what it last found.
+/// The Home's location, shared through iCloud, and how precisely snapshots carry it.
 private struct LocationSection: View {
+    @Environment(Agent.self) private var agent
     @Binding var precision: LocationPrecision
-    let locator: AgentLocator
 
     var body: some View {
         Section {
@@ -151,18 +151,24 @@ private struct LocationSection: View {
                 Text("City or region").tag(LocationPrecision.city)
                 Text("Exact").tag(LocationPrecision.exact)
             }
-            if precision != .off {
-                if locator.denied {
+            if let home = agent.homeLocation {
+                ValueRow("Home location", home.place ?? String(format: "%.3f, %.3f", home.lat, home.lon))
+                ValueRow("Set by", home.fromDevice)
+            } else {
+                Text("No Home location yet.").foregroundStyle(.secondary)
+            }
+            if Agent.canLocate {
+                if agent.locator.denied {
                     Text("Location access is off for HomeData. Allow it in Settings › Privacy › Location Services.")
                         .font(.caption).foregroundStyle(.red)
-                } else if let fix = locator.fix {
-                    ValueRow("Now", fix.place)
                 }
+                Button("Set Home location to here") { agent.setHomeLocationHere() }
+                    .disabled(agent.currentHome?.id == nil)
             }
         } header: {
             Text("Location")
         } footer: {
-            Text("Where this agent runs, inside the encrypted snapshot, so only your readers and owners see it. City or region rounds to about 10 km. HomeData locates once an hour at most and syncs this choice through iCloud.")
+            Text("The Home's location, inside the encrypted snapshot, so only your readers and owners see it. An iPhone or iPad sets it once, and it stays until you tap Set Home location to here. Every device, the Mac included, reads it from iCloud. City or region rounds to about 10 km.")
         }
     }
 }

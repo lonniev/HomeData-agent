@@ -20,10 +20,14 @@ public struct Snapshot: Codable, Equatable, Sendable {
     /// Where the agent runs, as the owner chose to share it. Left out of the
     /// JSON entirely when not shared, so older readers see nothing new.
     public var agentLocation: AgentLocation?
+    /// The Home's location, the same value as agent_location, under the new
+    /// name (SPEC.md, "Home location"). Left out when not shared.
+    public var homeLocation: AgentLocation?
     public var devices: [Device]
 
     public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: HomeRef, owners: [String],
-                readers: [String] = [], agent: AgentInfo, agentLocation: AgentLocation? = nil, devices: [Device]) {
+                readers: [String] = [], agent: AgentInfo, agentLocation: AgentLocation? = nil,
+                homeLocation: AgentLocation? = nil, devices: [Device]) {
         self.v = HomeDataSpec.version
         self.snapshotID = snapshotID
         self.takenAt = takenAt
@@ -32,6 +36,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
         self.readers = readers
         self.agent = agent
         self.agentLocation = agentLocation
+        self.homeLocation = homeLocation
         self.devices = devices
     }
 
@@ -40,6 +45,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
         case snapshotID = "snapshot_id"
         case takenAt = "taken_at"
         case agentLocation = "agent_location"
+        case homeLocation = "home_location"
     }
 }
 
