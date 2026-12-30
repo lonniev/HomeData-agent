@@ -254,8 +254,15 @@ it is not synced. So the agent mints its own id:
    name to every device of the Apple ID, so every agent there finds the
    same key.
 2. Every other agent on that Apple ID adopts the shared id for the name.
+   Names match regardless of case, surrounding or repeated whitespace, and
+   apostrophe style (a curly ’ and a straight ' are the same), so one Home
+   whose name is spelled slightly differently on two devices still gets one
+   id. Each spelling stays in iCloud under the name as that device saw it,
+   and every spelling carries the same id.
 3. If two agents mint for the same name before they hear of each other, the
-   lexicographically smallest id wins, and both settle on it.
+   lexicographically smallest id wins, and both settle on it. The same rule
+   settles two ids minted under different spellings of one name. A location
+   or publisher choice stored under an id that loses moves to the winning id.
 4. Each agent also remembers, on its own device, which id it gave each
    `HMHome.uniqueIdentifier`, so renaming a Home keeps its id.
 
