@@ -2,45 +2,35 @@ import CoreLocation
 import HomeDataCore
 import Observation
 
-/// Where this device is, for the snapshot's optional `agent_location`
-/// (SPEC.md, "Agent location"). It locates at most once an hour, and only
-/// while the owner shares a location: one low-accuracy fix and one reverse
-/// geocode, never continuous tracking. Asks for when-in-use permission the
-/// first time it is needed; without it, snapshots simply carry no location.
+/// Where this iPhone or iPad is, used only to set the Home's location
+/// (SPEC.md, "Home location"). One fix and one reverse geocode, never
+/// continuous tracking. The Mac does not compile Core Location in and never
+/// asks for a location.
 @MainActor @Observable
 final class AgentLocator: NSObject, CLLocationManagerDelegate {
-    /// The newest fix and its place name, kept unrounded; each snapshot rounds it.
+    /// The newest fix and its place name, kept unrounded.
     private(set) var fix: (location: CLLocation, place: String?)?
     /// The owner, or a device policy, has not allowed location.
     private(set) var denied = false
+    /// Called on the main actor when a fix and its place name are ready.
+    var onFix: (() -> Void)?
 
+    #if !targetEnvironment(macCatalyst)
     @ObservationIgnored private let manager = CLLocationManager()
     @ObservationIgnored private let geocoder = CLGeocoder()
-    @ObservationIgnored private var askedAt: Date?
+    #endif
 
     override init() {
         super.init()
+        #if !targetEnvironment(macCatalyst)
         manager.delegate = self
-        // A town is the default precision; a hundred metres is plenty for exact and spares the battery.
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        #endif
     }
 
-    /// The location to put in a snapshot now, rounded to `precision`; `nil`
-    /// for Off, before the first fix, or without permission. Asks for a new fix
-    /// in the background when the last ask is an hour old, so a snapshot never waits on it.
-    func current(_ precision: LocationPrecision, now: Date = Date()) -> AgentLocation? {
-        guard precision != .off else { return nil }
-        if AgentLocation.isDue(lastLocated: askedAt, now: now) {
-            askedAt = now
-            locate()
-        }
-        guard let fix else { return nil }
-        let coordinate = fix.location.coordinate
-        return AgentLocation.shared(lat: coordinate.latitude, lon: coordinate.longitude, place: fix.place,
-                                    at: fix.location.timestamp, precision: precision)
-    }
-
-    private func locate() {
+    /// Asks for one fix. Does nothing on a Mac.
+    func requestFix() {
+        #if !targetEnvironment(macCatalyst)
         switch manager.authorizationStatus {
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
@@ -51,8 +41,10 @@ final class AgentLocator: NSObject, CLLocationManagerDelegate {
             denied = false
             manager.requestLocation()
         }
+        #endif
     }
 
+    #if !targetEnvironment(macCatalyst)
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         MainActor.assumeIsolated {
             switch manager.authorizationStatus {
@@ -63,7 +55,6 @@ final class AgentLocator: NSObject, CLLocationManagerDelegate {
                 fix = nil
             default:
                 denied = false
-                // Permission just arrived: locate now rather than an hour from now.
                 if fix == nil { manager.requestLocation() }
             }
         }
@@ -76,11 +67,15 @@ final class AgentLocator: NSObject, CLLocationManagerDelegate {
                 let mark = placemarks?.first
                 let place = AgentLocation.placeName(locality: mark?.locality, region: mark?.administrativeArea,
                                                     country: mark?.country)
-                MainActor.assumeIsolated { self?.fix = (location, place) }
+                MainActor.assumeIsolated {
+                    self?.fix = (location, place)
+                    self?.onFix?()
+                }
             }
         }
     }
 
-    /// A failed fix leaves the last one in place; the next try is an hour on.
+    /// A failed fix leaves the last one in place.
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+    #endif
 }

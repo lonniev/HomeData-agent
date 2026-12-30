@@ -69,8 +69,23 @@ final class Agent {
 
     private let home = HomeReader()
     private let cloud = CloudSync()
-    /// Where this device is, for snapshots; Settings shows what it found.
+    /// Where this iPhone or iPad is, used to set the Home's location.
     let locator = AgentLocator()
+    /// The current Home's location, synced through iCloud. Settings shows it.
+    private(set) var homeLocation: HomeLocation?
+    /// A tap on "Set Home location to here" is waiting for a fix.
+    private var replaceHomeLocation = false
+    /// This device asked for the one automatic capture.
+    private var askedForHomeLocation = false
+
+    /// Only an iPhone or iPad locates. The Mac reads the synced Home location.
+    static var canLocate: Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        true
+        #endif
+    }
     private var keys: Keys?
     private var link: RelayLink?
     private var running: Task<Void, Never>?
@@ -92,6 +107,7 @@ final class Agent {
         }
         home.onHomesChange = { [weak self] in self?.restart() }
         cloud.onExternalChange = { [weak self] in self?.adoptCloud() }
+        locator.onFix = { [weak self] in self?.saveFix() }
         publishProfile()
         Task { adoptCloud() }
     }
@@ -109,7 +125,48 @@ final class Agent {
             }
         }
         refreshHome()
+        loadHomeLocation()
+        captureHomeLocationIfUnset()
         if elect() { restart() }
+    }
+
+    private func loadHomeLocation() {
+        homeLocation = currentHome?.id.flatMap { cloud.homeLocation(home: $0) }
+    }
+
+    /// Asks for one fix only while this Home has no location and sharing is on.
+    private func captureHomeLocationIfUnset() {
+        guard currentHome?.id != nil else { return }
+        guard HomeLocationSync.shouldCaptureAutomatically(stored: homeLocation,
+                                                          precision: settings.locationPrecision,
+                                                          canLocate: Self.canLocate) else { return }
+        guard !askedForHomeLocation else { return }
+        askedForHomeLocation = true
+        locator.requestFix()
+    }
+
+    /// Settings › "Set Home location to here", on an iPhone or iPad.
+    func setHomeLocationHere() {
+        guard Self.canLocate, currentHome?.id != nil else { return }
+        replaceHomeLocation = true
+        locator.requestFix()
+    }
+
+    private func saveFix() {
+        guard let id = currentHome?.id, let fix = locator.fix else { return }
+        loadHomeLocation()
+        let automatic = HomeLocationSync.shouldCaptureAutomatically(stored: homeLocation,
+                                                                    precision: settings.locationPrecision,
+                                                                    canLocate: Self.canLocate)
+        guard replaceHomeLocation || automatic else { return }
+        guard let captured = HomeLocationSync.captured(
+            lat: fix.location.coordinate.latitude, lon: fix.location.coordinate.longitude,
+            place: fix.place, at: Date(), fromDevice: ThisDevice.name,
+            precision: settings.locationPrecision == .off ? .city : settings.locationPrecision
+        ) else { return }
+        replaceHomeLocation = false
+        cloud.setHomeLocation(captured, home: id)
+        loadHomeLocation()
     }
 
     /// Makes `deviceID` the current Home's publisher on every device.
@@ -139,6 +196,8 @@ final class Agent {
 
     private func refreshHome() {
         currentHome = home.homeIdentity.map { cloud.home(named: $0.name, homeKitID: $0.homeKitID) }
+        loadHomeLocation()
+        captureHomeLocationIfUnset()
     }
 
     /// Adds an owner given as an npub, a hex pubkey, or a NIP-05 alias.
@@ -351,7 +410,11 @@ final class Agent {
             devices = placed
             reads = home.lastReads
             snapshot.devices = settings.selection.included(placed)
-            snapshot.agentLocation = locator.current(settings.locationPrecision)
+            loadHomeLocation()
+            captureHomeLocationIfUnset()
+            let location = HomeLocationSync.payload(homeLocation, precision: settings.locationPrecision)
+            snapshot.homeLocation = location
+            snapshot.agentLocation = location
             guard !readers.isEmpty else {
                 problem = "Add a reader before anything is published."
                 return

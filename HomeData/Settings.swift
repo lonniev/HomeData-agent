@@ -171,6 +171,7 @@ final class CloudSync {
     /// The publisher choices this device made, by home id, kept until another
     /// device's choice settles over them.
     private var ownChoices: [String: PublisherChoice] = [:]
+    private static let homeLocationPrefix = "homeLocation."
 
     init() {
         homeIDs = UserDefaults.standard.data(forKey: Self.homeIDsKey)
@@ -200,6 +201,23 @@ final class CloudSync {
             guard key.hasPrefix(Self.devicePrefix), let data = value as? Data else { return nil }
             return try? JSONDecoder().decode(AgentDevice.self, from: data)
         }
+    }
+
+    /// The Home's location as iCloud has it; nil while none is set.
+    func homeLocation(home id: String) -> HomeLocation? {
+        store.data(forKey: Self.homeLocationPrefix + id).flatMap { data in
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try? decoder.decode(HomeLocation.self, from: data)
+        }
+    }
+
+    /// Shares the Home's location. The later capture wins if both sides exist.
+    func setHomeLocation(_ location: HomeLocation, home id: String) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .sortedKeys
+        set(try? encoder.encode(location), Self.homeLocationPrefix + id)
     }
 
     func announce(_ device: AgentDevice) {
