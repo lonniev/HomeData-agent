@@ -94,6 +94,15 @@ private struct StatusStrip: View {
                     Text("—").font(.headline)
                 }
             }
+            if let reads = agent.reads {
+                StatusTile(title: "HomeKit reads", systemImage: "sensor") {
+                    Text(reads.summary).font(.caption).lineLimit(3)
+                    if reads.refusedInBackground {
+                        Text("HomeKit refuses reads while HomeData is in the background; notified changes still arrive. Keep its window open for fresh reads.")
+                            .font(.caption2).foregroundStyle(.orange).lineLimit(4)
+                    }
+                }
+            }
             StatusTile(title: "Relays", systemImage: "antenna.radiowaves.left.and.right") {
                 ForEach(agent.relays) { relay in
                     HStack(spacing: 6) {
