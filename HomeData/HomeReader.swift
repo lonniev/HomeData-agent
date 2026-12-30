@@ -58,8 +58,13 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         let info = Bundle.main.infoDictionary
         let agent = AgentInfo(version: info?["CFBundleShortVersionString"] as? String ?? "",
                               platform: ProcessInfo.processInfo.isMacCatalystApp ? "macCatalyst" : "iPadOS")
-        let placed = home.accessories.map {
-            PlacedDevice(device: device($0, now), roomID: $0.room?.uniqueIdentifier.uuidString.lowercased())
+        let placed = home.accessories.map { accessory in
+            let primary = accessory.services.first(where: \.isPrimaryService)
+            let power = powerState(accessory, now)
+            return PlacedDevice(device: device(accessory, now),
+                                roomID: accessory.room?.uniqueIdentifier.uuidString.lowercased(),
+                                primaryService: primary?.name, primaryServiceType: primary?.serviceType,
+                                hasPowerToggle: power.hasToggle, powerOn: power.isOn)
         }
         let snapshot = Snapshot(takenAt: now, home: ref, owners: owners, readers: readers, agent: agent,
                                 devices: placed.map(\.device))
@@ -129,6 +134,18 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             readings: measured.flatMap { readings($0, now) }
         )
         return heard ? device : device.unanswered
+    }
+
+    /// Whether the accessory has the writable power characteristic the On/Off
+    /// toggle writes, and that characteristic's state when its value is current.
+    /// Reads nothing: it uses the values the snapshot's reads and HomeKit's
+    /// notifications already delivered.
+    private func powerState(_ accessory: HMAccessory, _ now: Date) -> (hasToggle: Bool, isOn: Bool?) {
+        guard let power = powerCharacteristic(accessory) else { return (false, nil) }
+        guard power.isReadable, observed(power, now) != nil, let value = power.value as? NSNumber else {
+            return (true, nil)
+        }
+        return (true, value.boolValue)
     }
 
     /// The Battery service's current values; `nil` when none of them is
