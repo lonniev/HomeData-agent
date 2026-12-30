@@ -1,5 +1,6 @@
 # Commit-phase CI for PRs, modeled on tollbooth-pricing-studio's ci.yml: signing-free
-# builds on macOS that need no secrets (CODE_SIGNING_ALLOWED=NO).
+# builds on macOS that need no secrets (CODE_SIGNING_ALLOWED=NO), plus the
+# profiles job, which reads the live App Store profiles with the ASC API key.
 #
 # Without signing, the HomeKit entitlement is not embedded, so CI proves the app
 # compiles and links for iPadOS and Mac Catalyst, not that HomeKit grants access.
@@ -106,3 +107,31 @@ jobs:
       # The App Store Connect provisioning script, against an in-memory fake.
       - name: Provisioning script unit tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+  # The live App Store profiles must grant every restricted entitlement the app
+  # signs with, or macOS refuses to open the TestFlight build ("provisioning
+  # profile is invalid"). Fails when an entitlement lands without a
+  # provision-capabilities rerun. Needs the ASC secrets, so it is skipped on PRs
+  # from forks, which get none.
+  profiles:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the App Store profiles and check their entitlements
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -eo pipefail
+          pip3 install --quiet pyjwt cryptography
+          ASC_PRIVATE_KEY="$(echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode)"
+          export ASC_PRIVATE_KEY
+          python3 scripts/fetch_profile.py --profile-name "HomeData AppStore" --out "$RUNNER_TEMP/ios.mobileprovision"
+          python3 scripts/fetch_profile.py --profile-name "HomeData Mac AppStore" --out "$RUNNER_TEMP/mac.provisionprofile"
+          python3 scripts/check_profile_entitlements.py \
+            --entitlements HomeData/HomeData.entitlements \
+            --bundle-id com.tollbooth.dpyc.HomeData \
+            --profile "$RUNNER_TEMP/ios.mobileprovision" \
+            --profile "$RUNNER_TEMP/mac.provisionprofile"
