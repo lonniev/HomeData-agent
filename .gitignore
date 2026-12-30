@@ -69,3 +69,7 @@ fastlane/test_output
 build/
 DerivedData/
 *.xcuserstate
+
+# Python
+__pycache__/
+*.pyc

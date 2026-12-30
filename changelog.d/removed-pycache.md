@@ -1,0 +1,1 @@
+- Removed committed Python bytecode under scripts/__pycache__ and ignored __pycache__/ and *.pyc.
