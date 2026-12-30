@@ -1,6 +1,7 @@
 import HomeDataCore
 import HomeDataNostr
 import SwiftUI
+import UIKit
 
 /// The main screen: a compact status dashboard with the home's rooms and
 /// device tiles, laid out like Apple's Home app. Settings opens from the gear.
@@ -192,7 +193,7 @@ private struct DeviceTile: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Image(systemName: "sensor")
+                        deviceIcon
                         Spacer()
                         if !device.reachable {
                             Image(systemName: "wifi.slash").foregroundStyle(.secondary)
@@ -239,6 +240,18 @@ private struct DeviceTile: View {
         .onChange(of: placed) {
             if !switching { pendingOn = nil }
         }
+    }
+
+    /// The device's sensor or device icon, in gold, or in the alert color when
+    /// it is open, unlocked, or has detected something. Decorative: the reading
+    /// text beside it already says the value.
+    private var deviceIcon: some View {
+        let icon = DeviceIcon.icon(for: device, primaryService: placed.primaryService,
+                                   primaryServiceType: placed.primaryServiceType, powerOn: pendingOn)
+        return Image(systemName: icon.symbol)
+            .font(.title3)
+            .foregroundStyle(icon.alert ? Color.sensorAlert : Color.sensorGold)
+            .accessibilityHidden(true)
     }
 
     /// The device's primary reading, large, or "—" with why there is none.
@@ -372,4 +385,22 @@ extension Date {
     var stamp: String {
         formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
     }
+}
+
+extension Color {
+    /// Warm gold for a card's sensor icon, as on the HomeData site
+    /// (`--hd-gold`: #b9770e in light mode, #f2b33d in dark mode).
+    static let sensorGold = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0xF2 / 255, green: 0xB3 / 255, blue: 0x3D / 255, alpha: 1)
+            : UIColor(red: 0xB9 / 255, green: 0x77 / 255, blue: 0x0E / 255, alpha: 1)
+    })
+
+    /// Alert red for an open, unlocked or triggered sensor icon, as on the
+    /// HomeData site (`--hd-roof`: #d42a33 in light mode, #f0525a in dark mode).
+    static let sensorAlert = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0xF0 / 255, green: 0x52 / 255, blue: 0x5A / 255, alpha: 1)
+            : UIColor(red: 0xD4 / 255, green: 0x2A / 255, blue: 0x33 / 255, alpha: 1)
+    })
 }
