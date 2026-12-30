@@ -256,10 +256,37 @@ final class CloudSync {
     /// The Home with its HomeData id, minting and sharing one the first time
     /// any of the patron's devices sees the Home.
     func home(named name: String, homeKitID: String) -> HomeRef {
+        let before = knownIDs(forHomeNamed: name, homeKitID: homeKitID)
         homeIDs.adopt(remoteHomeIDs)
         let id = homeIDs.id(forHomeNamed: name, homeKitID: homeKitID)
         saveHomeIDs()
+        carryOver(from: before.union(knownIDs(forHomeNamed: name, homeKitID: homeKitID)).subtracting([id]), to: id)
         return HomeRef(id: id, name: name)
+    }
+
+    /// Every id this device or iCloud holds for the Home, before or after settling.
+    private func knownIDs(forHomeNamed name: String, homeKitID: String) -> Set<String> {
+        var ids = Set(homeIDs.supersededIDs(forHomeNamed: name, homeKitID: homeKitID, canonical: ""))
+        ids.formUnion(HomeIDs(shared: remoteHomeIDs).sharedIDs(matching: name))
+        return ids
+    }
+
+    /// When this Home's id settles on another one, the location and the
+    /// publisher choice stored under an earlier id move to it, unless the
+    /// settled id already has a later one.
+    private func carryOver(from earlier: Set<String>, to id: String) {
+        for old in earlier.sorted() {
+            if let location = homeLocation(home: old) {
+                let merged = HomeLocationSync.merge(location, homeLocation(home: id))
+                if let merged, merged != homeLocation(home: id) { setHomeLocation(merged, home: id) }
+            }
+            if let choice = publisherChoice(home: old) {
+                let settled = PublisherChoice.settle(choice, publisherChoice(home: id))
+                if let settled, settled != publisherChoice(home: id) {
+                    set(Self.encoded(settled), Self.publisherPrefix + id)
+                }
+            }
+        }
     }
 
     private var remoteHomeIDs: [String: String] {
