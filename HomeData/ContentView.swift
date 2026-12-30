@@ -164,48 +164,71 @@ private struct RoomSection: View {
     }
 }
 
-/// One accessory as a tile. Tap to open its identity and controls; the eye
-/// button includes or excludes it. Excluded tiles are dimmed and struck
-/// through; unreachable ones are dimmed.
+/// One accessory as a card: its name, its primary reading, and, when the
+/// accessory has a writable power characteristic, its On/Off toggle. Tap the
+/// card to open its identity and controls; the eye button includes or excludes
+/// it. Excluded cards are dimmed and struck through; unreachable ones are dimmed.
 private struct DeviceTile: View {
     @Environment(Agent.self) private var agent
     let placed: PlacedDevice
     @Binding var selected: PlacedDevice?
+
+    /// The state the toggle shows while a change is on its way, or after one succeeded.
+    @State private var pendingOn: Bool?
+    @State private var switching = false
+    @State private var failure: String?
 
     private var device: Device { placed.device }
     private var excluded: Bool {
         !agent.settings.selection.includes(deviceID: device.deviceID, roomID: placed.roomID)
     }
     private var excludedAlone: Bool { agent.settings.selection.excludedDevices.contains(device.deviceID) }
+    private var isOn: Bool { pendingOn ?? placed.powerOn ?? false }
 
     var body: some View {
-        Button {
-            selected = placed
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Image(systemName: "sensor")
-                    Spacer()
-                    if !device.reachable {
-                        Image(systemName: "wifi.slash").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                selected = placed
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Image(systemName: "sensor")
+                        Spacer()
+                        if !device.reachable {
+                            Image(systemName: "wifi.slash").foregroundStyle(.secondary)
+                        }
+                        if let level = device.battery?.level {
+                            Label("\(level)%", systemImage: device.battery?.low == true ? "battery.25" : "battery.100")
+                                .font(.caption2)
+                        }
                     }
-                    if let level = device.battery?.level {
-                        Label("\(level)%", systemImage: device.battery?.low == true ? "battery.25" : "battery.100")
-                            .font(.caption2)
-                    }
+                    Text(device.accessory).font(.subheadline.weight(.semibold)).strikethrough(excluded).lineLimit(2)
+                    primaryReading
+                    Spacer(minLength: 0)
                 }
-                Text(device.accessory).font(.subheadline.weight(.semibold)).strikethrough(excluded).lineLimit(2)
-                ForEach(Array(device.readings.prefix(3).enumerated()), id: \.offset) { _, reading in
-                    Text("\(reading.name): \(display(reading))")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
-            .padding(12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-            .opacity(excluded ? 0.4 : (device.reachable ? 1 : 0.6))
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(device.accessory), \(excluded ? "excluded" : "included")")
+            .accessibilityHint("Shows this device's identity and controls")
+            HStack {
+                if placed.hasPowerToggle { powerToggle }
+                if let failure {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .help(failure)
+                        .accessibilityLabel(failure)
+                }
+                Spacer()
+            }
+            .frame(minHeight: 28)
+            .padding(.trailing, 28)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .opacity(excluded ? 0.4 : (device.reachable ? 1 : 0.6))
         .overlay(alignment: .bottomTrailing) {
             IncludeButton(included: !excludedAlone,
                           label: excludedAlone ? "Include \(device.accessory)" : "Exclude \(device.accessory)") {
@@ -213,19 +236,120 @@ private struct DeviceTile: View {
             }
             .padding(12)
         }
-        .accessibilityLabel("\(device.accessory), \(excluded ? "excluded" : "included")")
-        .accessibilityHint("Shows this device's identity and controls")
+        .onChange(of: placed) {
+            if !switching { pendingOn = nil }
+        }
     }
 
-    private func display(_ reading: Reading) -> String {
-        let value: String
-        switch reading.value {
-        case .number(let number): value = number.formatted()
-        case .bool(let bool): value = bool ? "yes" : "no"
-        case .string(let string): value = string
-        case .null: value = "—"
+    /// The device's primary reading, large, or "—" with why there is none.
+    @ViewBuilder
+    private var primaryReading: some View {
+        switch PrimaryReading.select(for: device, primaryService: placed.primaryService,
+                                     primaryServiceType: placed.primaryServiceType) {
+        case .reading(let choice):
+            Text(text(choice)).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        case .missing(let reason):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("—").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                Text(reason == .unreachable ? "Unreachable" : "Stale").font(.caption2).foregroundStyle(.secondary)
+            }
         }
-        return [value, reading.unit].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The reading's text. While the toggle's change is on its way, an On/Off
+    /// reading follows the toggle.
+    private func text(_ choice: PrimaryReading.Choice) -> String {
+        if let pendingOn, case .reading(let reading) = choice,
+           [DeviceControls.powerState, DeviceControls.active].contains(where: {
+               $0.caseInsensitiveCompare(reading.characteristicType) == .orderedSame
+           }) {
+            return pendingOn ? String(localized: "On") : String(localized: "Off")
+        }
+        switch PrimaryReading.display(choice) {
+        case .measurement(let text), .text(let text): return text
+        case .state(let state): return state.label
+        }
+    }
+
+    /// The main On/Off toggle. It flips at once, and flips back with a small
+    /// error mark if the accessory refuses or does not answer in time.
+    private var powerToggle: some View {
+        Toggle("Power", isOn: Binding(get: { isOn }, set: { setPower($0) }))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .disabled(switching || !device.reachable)
+            .accessibilityLabel("Power \(device.accessory)")
+    }
+
+    private func setPower(_ on: Bool) {
+        let previous = pendingOn
+        pendingOn = on
+        switching = true
+        failure = nil
+        let deviceID = device.deviceID
+        Task {
+            do {
+                if let confirmed = try await agent.setPower(on, of: deviceID) { pendingOn = confirmed }
+            } catch {
+                pendingOn = previous
+                failure = (error as? ControlFailure)?.message ?? ControlFailure.failed.message
+            }
+            switching = false
+        }
+    }
+}
+
+extension PrimaryReading.State {
+    /// The state's word on a card.
+    var label: String {
+        switch self {
+        case .on: String(localized: "On")
+        case .off: String(localized: "Off")
+        case .active: String(localized: "Active")
+        case .inactive: String(localized: "Inactive")
+        case .locked: String(localized: "Locked")
+        case .unlocked: String(localized: "Unlocked")
+        case .jammed: String(localized: "Jammed")
+        case .closed: String(localized: "Closed")
+        case .open: String(localized: "Open")
+        case .opening: String(localized: "Opening")
+        case .closing: String(localized: "Closing")
+        case .stopped: String(localized: "Stopped")
+        case .detected: String(localized: "Detected")
+        case .clear: String(localized: "Clear")
+        case .leak: String(localized: "Leak")
+        case .dry: String(localized: "Dry")
+        case .smoke: String(localized: "Smoke")
+        case .noSmoke: String(localized: "No smoke")
+        case .carbonMonoxide: String(localized: "CO detected")
+        case .carbonMonoxideNormal: String(localized: "CO normal")
+        case .carbonDioxide: String(localized: "CO₂ detected")
+        case .carbonDioxideNormal: String(localized: "CO₂ normal")
+        case .inUse: String(localized: "In use")
+        case .notInUse: String(localized: "Not in use")
+        case .heating: String(localized: "Heating")
+        case .cooling: String(localized: "Cooling")
+        case .idle: String(localized: "Idle")
+        case .blowingAir: String(localized: "Blowing")
+        case .purifyingAir: String(localized: "Purifying")
+        case .humidifying: String(localized: "Humidifying")
+        case .dehumidifying: String(localized: "Dehumidifying")
+        case .airQualityUnknown: String(localized: "Unknown")
+        case .excellent: String(localized: "Excellent")
+        case .good: String(localized: "Good")
+        case .fair: String(localized: "Fair")
+        case .inferior: String(localized: "Inferior")
+        case .poor: String(localized: "Poor")
+        case .armedStay: String(localized: "Armed (stay)")
+        case .armedAway: String(localized: "Armed (away)")
+        case .armedNight: String(localized: "Armed (night)")
+        case .disarmed: String(localized: "Disarmed")
+        case .alarmTriggered: String(localized: "Alarm")
+        case .fixed: String(localized: "Fixed")
+        case .swinging: String(localized: "Swinging")
+        case .unknown: String(localized: "Unknown")
+        }
     }
 }
 

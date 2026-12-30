@@ -154,18 +154,18 @@ extension HomeReader {
         }
     }
 
-    private func characteristics(_ accessory: HMAccessory) -> [HMCharacteristic] {
+    func characteristics(_ accessory: HMAccessory) -> [HMCharacteristic] {
         accessory.services.flatMap { $0.characteristics ?? [] }
     }
 
-    private func candidates(_ accessory: HMAccessory) -> [DeviceControls.Candidate] {
+    func candidates(_ accessory: HMAccessory) -> [DeviceControls.Candidate] {
         characteristics(accessory).map {
             DeviceControls.Candidate(type: $0.characteristicType,
                                      writable: $0.properties.contains(HMCharacteristicPropertyWritable))
         }
     }
 
-    private func powerCharacteristic(_ accessory: HMAccessory) -> HMCharacteristic? {
+    func powerCharacteristic(_ accessory: HMAccessory) -> HMCharacteristic? {
         DeviceControls.powerToggle(among: candidates(accessory)).map { characteristics(accessory)[$0] }
     }
 }

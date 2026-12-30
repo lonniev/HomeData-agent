@@ -42,10 +42,25 @@ public struct DeviceSelection: Codable, Equatable, Sendable {
 public struct PlacedDevice: Equatable, Sendable, Identifiable {
     public var device: Device
     public var roomID: String?
+    /// The accessory's primary service, by the name and type the snapshot's
+    /// readings record, for the card's primary reading. Not published.
+    public var primaryService: String?
+    public var primaryServiceType: String?
+    /// Whether the accessory has a writable Power State or Active characteristic,
+    /// so its card shows the On/Off toggle. Not published.
+    public var hasPowerToggle: Bool
+    /// The toggle's state when its characteristic's value is current; `nil` when
+    /// it is not, or when there is no toggle. Not published.
+    public var powerOn: Bool?
     public var id: String { device.deviceID }
 
-    public init(device: Device, roomID: String?) {
+    public init(device: Device, roomID: String?, primaryService: String? = nil, primaryServiceType: String? = nil,
+                hasPowerToggle: Bool = false, powerOn: Bool? = nil) {
         self.device = device
         self.roomID = roomID
+        self.primaryService = primaryService
+        self.primaryServiceType = primaryServiceType
+        self.hasPowerToggle = hasPowerToggle
+        self.powerOn = powerOn
     }
 }
