@@ -1,0 +1,1 @@
+- The Relays tile treats a relay's "duplicate:" reply to the agent's profile or relay list as accepted, because the relay already stores the event.
