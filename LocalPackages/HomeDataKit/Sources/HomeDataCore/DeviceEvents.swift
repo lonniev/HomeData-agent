@@ -74,7 +74,7 @@ public enum DeviceEvents {
         return String(decoding: try encoder.encode(event), as: UTF8.self)
     }
 
-    static func decode(_ json: String) throws -> DeviceEventContent {
+    public static func decode(_ json: String) throws -> DeviceEventContent {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(DeviceEventContent.self, from: Data(json.utf8))
