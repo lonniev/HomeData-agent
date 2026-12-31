@@ -108,7 +108,10 @@ Readers send wakes to the same relays.
 ## Device Report (kind 4360)
 
 Every 5 minutes (configurable in the app), and once for each wake, the
-agent publishes one Device Report per included device. A Device Report is
+agent publishes one Device Report per included device that answered (see
+Reads). Each device's report goes out on its own, as soon as that device
+is ready, concurrently with the others: no report waits for another device
+to answer or to be published. A Device Report is
 one device as the agent saw it at `taken_at`, not a delta. Each report is
 independent: it names its home in `home`, and readers use `home.id` to
 correlate reports to a home. Nothing groups a publish's reports into a set,
@@ -220,8 +223,15 @@ that do not know the field ignore it.
 
 Flaky and unreachable accessories are common in homes, so nothing waits on
 one. For each publish the agent reads every readable characteristic of
-every accessory at once and waits at most 4 seconds. The publish timer and
+every accessory at once and waits at most 10 seconds. The publish timer and
 wake answers therefore never wait longer than that on HomeKit.
+
+Each accessory is ready as soon as all of its reads have finished, or at
+the 10-second deadline with whatever it answered by then. When an included
+accessory is ready and at least one of its values is current, its Device
+Report is published right away, without waiting for the other accessories.
+An accessory none of whose values is current is not reported that cycle;
+readers keep its newest earlier report.
 
 Reads alone are not enough. HomeKit refuses reads from an app in the
 background (`HMError` 80), and sleepy battery sensors often miss the
@@ -238,8 +248,8 @@ arriving in the background once turned on.
 - Anything else is left out of `readings`: a value HomeKit never delivered,
   or one that arrived longer ago with nothing keeping it current.
 - `battery` is `null` when none of the Battery service's values is current.
-- An accessory none of whose values is current goes out with
-  `reachable: false`, `battery: null` and no readings.
+- An accessory none of whose values is current is shown in the app as
+  unreachable, and is not reported that cycle.
 - The app shows how the last publish's reads went (answered, refused by
   HomeKit error code, late, values published) so a homeowner can see why a
   reading is missing.
@@ -351,9 +361,11 @@ The agent accepts a wake only when:
 3. the rumor's kind is 4361 and its `created_at` is within the last 60 seconds.
 
 Anything else is dropped without a reply. For accepted wakes the agent
-publishes one fresh Device Report per included device to every reader,
-tagged `wake` with the ids of all the wakes it answers; wakes that arrive
-while a publish is being built are answered by that publish's reports.
+publishes one fresh Device Report per included device that answered to
+every reader, tagged `wake` with the ids of all the wakes it answers. A
+wake that arrives while devices are being read is answered by the reports
+still to go out; a device already reported by then, or a wake that arrives
+while reports are being sent, is answered by one more cycle.
 
 ChartRemotely's wake is a public kind 30078 signed by its operator. Here the
 waker is a reader, and a public wake would show which npubs read which home,

@@ -16,7 +16,7 @@ public enum HomeDataSpec {
     /// A wake counts only while younger than this, and its wrap expires after it.
     public static let wakeLifetime: TimeInterval = 60
     /// How long a snapshot waits on its HomeKit reads (SPEC.md, "Reads").
-    public static let readDeadline: Duration = .seconds(4)
+    public static let readDeadline: Duration = .seconds(10)
     /// How old a value may be when nothing keeps it current: one that arrived
     /// longer ago, with HomeKit not notifying its changes, is left out
     /// (SPEC.md, "Reads").

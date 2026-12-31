@@ -395,8 +395,11 @@ final class Agent {
         Task { await publish(keys) }
     }
 
-    /// One snapshot at a time. Wakes that arrive while it is being read are
-    /// answered by it; wakes that arrive while it is being sent get the next one.
+    /// One cycle at a time. Each device's report goes out on its own as soon
+    /// as that device is ready, alongside the others. Wakes that arrive while
+    /// devices are being read are answered by the reports still to go out and,
+    /// for devices already reported, by the next cycle; wakes that arrive while
+    /// reports are being sent get the next cycle.
     private func publish(_ keys: Keys) async {
         guard !publishing, let link else { return }
         publishing = true
@@ -409,31 +412,57 @@ final class Agent {
             }
             refreshHome()
             let readers = readerKeys
-            guard let currentHome, let (read, placed) = await home.snapshot(of: currentHome, owners: owners,
-                                                                            readers: readers.map { $0.toHex() })
-            else { return }
-            var snapshot = read
+            guard !readers.isEmpty else {
+                problem = "Add a reader before anything is published."
+                if let currentHome, let (_, placed) = await home.snapshot(of: currentHome, owners: owners, readers: []) {
+                    devices = placed
+                    reads = home.lastReads
+                }
+                return
+            }
+            guard let currentHome else { return }
             let answering = pendingWakes
             pendingWakes = []
-            devices = placed
-            reads = home.lastReads
-            snapshot.devices = settings.selection.included(placed)
             loadHomeLocation()
             captureHomeLocationIfUnset()
             let location = HomeLocationSync.payload(homeLocation, precision: settings.locationPrecision)
-            snapshot.homeLocation = location
-            snapshot.agentLocation = location
-            guard !readers.isEmpty else {
-                problem = "Add a reader before anything is published."
-                return
-            }
-            do {
-                try await link.publish(HomeDataEvents.snapshotWraps(snapshot, answering: answering,
-                                                                     readers: readers, agent: keys))
-                lastPublished = snapshot.takenAt
-                problem = nil
-            } catch {
-                problem = "Publishing: \(error)"
+            var sends: [Task<Void, Never>] = []
+            /// The wakes every report sent so far answers.
+            var answeredByAll: Set<String>?
+            guard let (_, placed) = await home.snapshot(of: currentHome, owners: owners,
+                                                        readers: readers.map { $0.toHex() },
+                                                        deviceReady: { report, ready in
+                guard self.settings.selection.includes(deviceID: ready.device.deviceID, roomID: ready.roomID) else { return }
+                var report = report
+                report.homeLocation = location
+                report.agentLocation = location
+                let wakes = answering + self.pendingWakes
+                if let answered = answeredByAll {
+                    answeredByAll = answered.intersection(wakes)
+                } else {
+                    answeredByAll = Set(wakes)
+                }
+                sends.append(Task {
+                    do {
+                        try await link.publish(HomeDataEvents.snapshotWraps(report, answering: wakes,
+                                                                             readers: readers, agent: keys))
+                        self.lastPublished = report.takenAt
+                        self.problem = nil
+                    } catch {
+                        self.problem = "Publishing: \(error)"
+                    }
+                })
+            })
+            else { return }
+            devices = placed
+            reads = home.lastReads
+            for send in sends { await send.value }
+            // A wake that some report did not answer, because that device was
+            // already reported when it arrived, is answered by another cycle.
+            if let answered = answeredByAll {
+                pendingWakes.removeAll { answered.contains($0) }
+            } else {
+                pendingWakes = []
             }
         } while !pendingWakes.isEmpty
     }
