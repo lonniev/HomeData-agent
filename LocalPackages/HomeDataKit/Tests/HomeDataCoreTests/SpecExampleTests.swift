@@ -19,11 +19,10 @@ final class SpecExampleTests: XCTestCase {
     }
 
     func testExampleDeviceIDsDeriveFromTheirHomeKitIdentifiers() throws {
-        let snapshot = try SnapshotJSON.decode(Self.exampleContent())
-        let identifiers = ["3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81", "a1c4e9d2-5f37-4b18-8e6a-2c9b7d0f4e13"]
-        let derived = try identifiers.map { DeviceID.forAccessory(try XCTUnwrap(UUID(uuidString: $0))) }
-        XCTAssertEqual(derived, snapshot.devices.map(\.deviceID))
-        XCTAssertEqual(derived, ["850dcdf3-cee8-5ca6-bc33-8c85c0e720dc", "147663f1-9fd0-540c-8600-db34fc9710be"])
+        let snapshot = try DeviceEvents.decode(Self.exampleContent())
+        let derived = DeviceID.forAccessory(try XCTUnwrap(UUID(uuidString: "3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")))
+        XCTAssertEqual(derived, snapshot.device?.deviceID)
+        XCTAssertEqual(derived, "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc")
     }
 
     func testUUID5MatchesTheRFC4122Construction() {
@@ -33,8 +32,8 @@ final class SpecExampleTests: XCTestCase {
     }
 
     func testExampleDecodesToTheSpecifiedValues() throws {
-        let snapshot = try SnapshotJSON.decode(Self.exampleContent())
-        XCTAssertEqual(snapshot.v, 1)
+        let snapshot = try DeviceEvents.decode(Self.exampleContent())
+        XCTAssertEqual(snapshot.v, 2)
         XCTAssertEqual(snapshot.snapshotID, "d2ef82e2-345a-4b30-936b-4d558a6e4659")
         XCTAssertEqual(snapshot.takenAt, Date(timeIntervalSince1970: 1_798_500_000))
         XCTAssertEqual(snapshot.home, HomeRef(id: "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", name: "Farmhouse"))
@@ -44,23 +43,20 @@ final class SpecExampleTests: XCTestCase {
         XCTAssertEqual(snapshot.agentLocation, AgentLocation(lat: 44.3, lon: -72.6, precision: .city,
                                                              place: "Montpelier, VT",
                                                              at: Date(timeIntervalSince1970: 1_798_496_467)))
-        let barn = snapshot.devices[1]
-        XCTAssertFalse(barn.reachable)
-        XCTAssertEqual(barn.battery, Battery(level: 9, low: true, charging: nil))
-        XCTAssertEqual(barn.readings.first?.value, .number(1))
-        XCTAssertNil(barn.readings.first?.unit)
-        XCTAssertEqual(snapshot.devices[0].readings.map(\.value), [.number(18.4), .number(41)])
+        let mudroom = try XCTUnwrap(snapshot.device)
+        XCTAssertTrue(mudroom.reachable)
+        XCTAssertEqual(mudroom.battery, Battery(level: 82, low: false, charging: nil))
+        XCTAssertEqual(mudroom.readings.map(\.value), [.number(18.4), .number(41)])
     }
 
     /// Re-encoding the example gives the same JSON: the same keys at every
     /// level, nulls kept as nulls, and the same values.
     func testEncodingReproducesTheExampleJSON() throws {
         let example = try Self.exampleContent()
-        let encoded = try SnapshotJSON.encode(SnapshotJSON.decode(example))
+        let encoded = try DeviceEvents.encode(DeviceEvents.decode(example))
         XCTAssertEqual(try JSONTree(json: encoded), try JSONTree(json: example))
         XCTAssertTrue(encoded.contains("\"taken_at\":\"2026-12-28T23:20:00Z\""))
         XCTAssertTrue(encoded.contains("\"charging\":null"))
-        XCTAssertTrue(encoded.contains("\"unit\":null"))
     }
 }
 

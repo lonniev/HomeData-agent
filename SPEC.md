@@ -1,6 +1,6 @@
 # HomeData event spec
 
-`draft` `v1`
+`draft` `v2`
 
 How the HomeData agent publishes Apple Home snapshots to Nostr, and how a
 reader asks for a fresh one. This spec belongs to the publisher; readers
@@ -108,20 +108,20 @@ Readers send wakes to the same relays.
 ## Snapshot (kind 4360)
 
 The agent publishes a full snapshot every 5 minutes (configurable in the
-app) and once for each wake. A snapshot is the whole home, not a delta, so
-any one snapshot stands alone.
+app) and once for each wake. Each device event is that device as the agent saw it at `taken_at`, not a delta.
 
 ### Rumor tags
 
 | Tag | Value |
 |---|---|
-| `v` | spec major version, `"1"` |
-| `part` | `["part", "<n>", "<of>"]`, 1-based |
+| `v` | spec major version, `"2"` |
 | `wake` | optional, repeated: the id of each wake rumor this snapshot answers |
 
-NIP-44 caps a plaintext at 65,535 bytes. When a home's snapshot will not fit
-in one wrap, the agent splits `devices` across parts that share one
-`snapshot_id` and `taken_at`. Each part is valid on its own.
+Each device is published as its own rumor, so every event stays small
+enough for any relay to keep and any reader to return. A home with no
+included devices publishes one rumor with no `device`, so the home, its
+owners and a wake's answer still reach readers. All the rumors of one
+snapshot share its `snapshot_id` and `taken_at`.
 
 ### Content
 
@@ -131,8 +131,8 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `v` | int | spec major version (`1`) |
-| `snapshot_id` | uuid4 | one per snapshot, shared by its parts |
+| `v` | int | spec major version (`2`) |
+| `snapshot_id` | uuid4 | one per snapshot, shared by its device events |
 | `taken_at` | time | when the agent assembled the snapshot |
 | `home` | object | `{id, name}` for the HomeKit home this snapshot is about. `id` is the HomeData home id (see Home id), an opaque UUID string: readers compare it exactly and never parse it. `name` is `HMHome.name` |
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
@@ -140,7 +140,7 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
 | `home_location` | object, optional | where the Home is, when the owner shares it (see Home location). Absent when not shared |
 | `agent_location` | object, optional | the same value as `home_location`, kept for one release so readers that still look for this name keep working. Absent when not shared |
-| `devices` | array | one entry per HomeKit accessory the homeowner included, below |
+| `device` | object | the one HomeKit accessory this event carries, below. Absent only when the home has no included devices |
 
 Older snapshots may carry `home` as a string (the name only). Readers
 accept both forms and treat a string as `{"id": null, "name": <the string>}`.
@@ -373,6 +373,11 @@ subscription.
   snapshot's `owners` or `readers`. The lists are inside the rumor, and
   the seal proves the agent wrote them, so they need no other source of
   truth.
+- A reader builds a home's view from the device events in its window: for
+  each device (matched across agents by `accessory` and `room`), the newest
+  event by `taken_at`. There is nothing to reassemble and no completeness to
+  check. A device whose newest event did not arrive shows its last known
+  reading from an earlier event in the window, or is absent.
 - Snapshots that carry the same `home.id` are one home, even when several
   agents published them, as after a change of publisher. Different
   `home.id` values stay separate, even from one agent. A snapshot with no `home.id` is grouped by the agent npub.
@@ -382,19 +387,20 @@ subscription.
 `v` is the spec's major version, in the rumor tag and in the content.
 Adding fields does not change it; readers ignore what they do not know. A
 change that breaks readers raises it, and the agent then publishes the new
-version only. A reader skips a `v` it does not support. Kinds 4360 and
+version only. A reader skips a `v` it does not support. Version 2 replaced version 1,
+which split one snapshot across `part` rumors; version 1 events are skipped. Kinds 4360 and
 4361 do not change between versions.
 
 ## Example
 
-A snapshot rumor, before sealing (ids and keys shortened):
+A device event rumor, before sealing (ids and keys shortened):
 
 ```json
 {
   "kind": 4360,
   "pubkey": "6f1c…agent",
   "created_at": 1798500000,
-  "tags": [["v", "1"], ["part", "1", "1"], ["wake", "9b2e…"]],
+  "tags": [["v", "2"], ["wake", "9b2e…"]],
   "content": "<the JSON below, as a string>",
   "id": "c41d…"
 }
@@ -402,7 +408,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "snapshot_id": "d2ef82e2-345a-4b30-936b-4d558a6e4659",
   "taken_at": "2026-12-28T23:20:00Z",
   "home": {"id": "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", "name": "Farmhouse"},
@@ -411,46 +417,28 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
   "home_location": {"lat": 44.3, "lon": -72.6, "precision": "city", "place": "Montpelier, VT", "at": "2026-12-28T22:21:07Z"},
   "agent_location": {"lat": 44.3, "lon": -72.6, "precision": "city", "place": "Montpelier, VT", "at": "2026-12-28T22:21:07Z"},
-  "devices": [
-    {
-      "device_id": "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc",
-      "accessory": "Mudroom Sensor",
-      "room": "Mudroom",
-      "manufacturer": "Eve Systems",
-      "model": "Eve Room",
-      "category": "00000004-0000-1000-8000-0026BB765291",
-      "reachable": true,
-      "battery": {"level": 82, "low": false, "charging": null},
-      "readings": [
-        {"service": "Temperature", "service_type": "0000008A-0000-1000-8000-0026BB765291",
-         "characteristic_type": "00000011-0000-1000-8000-0026BB765291", "name": "Current Temperature",
-         "value": 18.4, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
-        {"service": "Humidity", "service_type": "00000082-0000-1000-8000-0026BB765291",
-         "characteristic_type": "00000010-0000-1000-8000-0026BB765291", "name": "Current Relative Humidity",
-         "value": 41, "format": "float", "unit": "%", "observed_at": "2026-12-28T23:19:41Z"}
-      ]
-    },
-    {
-      "device_id": "147663f1-9fd0-540c-8600-db34fc9710be",
-      "accessory": "Barn Door",
-      "room": "Barn",
-      "manufacturer": "Aqara",
-      "model": "P2 Door and Window Sensor",
-      "category": "0000000A-0000-1000-8000-0026BB765291",
-      "reachable": false,
-      "battery": {"level": 9, "low": true, "charging": null},
-      "readings": [
-        {"service": "Barn Door", "service_type": "00000080-0000-1000-8000-0026BB765291",
-         "characteristic_type": "0000006A-0000-1000-8000-0026BB765291", "name": "Contact Sensor State",
-         "value": 1, "format": "uint8", "unit": null, "observed_at": "2026-12-28T21:02:13Z"}
-      ]
-    }
-  ]
+  "device": {
+    "device_id": "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc",
+    "accessory": "Mudroom Sensor",
+    "room": "Mudroom",
+    "manufacturer": "Eve Systems",
+    "model": "Eve Room",
+    "category": "00000004-0000-1000-8000-0026BB765291",
+    "reachable": true,
+    "battery": {"level": 82, "low": false, "charging": null},
+    "readings": [
+      {"service": "Temperature", "service_type": "0000008A-0000-1000-8000-0026BB765291",
+       "characteristic_type": "00000011-0000-1000-8000-0026BB765291", "name": "Current Temperature",
+       "value": 18.4, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
+      {"service": "Humidity", "service_type": "00000082-0000-1000-8000-0026BB765291",
+       "characteristic_type": "00000010-0000-1000-8000-0026BB765291", "name": "Current Relative Humidity",
+       "value": 41, "format": "float", "unit": "%", "observed_at": "2026-12-28T23:19:41Z"}
+    ]
+  }
 }
 ```
 
-The two device ids are `uuid5(fea8924a-…, "homekit:3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")`
-and `uuid5(fea8924a-…, "homekit:a1c4e9d2-5f37-4b18-8e6a-2c9b7d0f4e13")`.
+The device id is `uuid5(fea8924a-…, "homekit:3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")`.
 
 On the relays, each reader receives its own wrap:
 

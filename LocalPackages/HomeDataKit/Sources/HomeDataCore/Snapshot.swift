@@ -232,19 +232,3 @@ public enum ReadingValue: Codable, Equatable, Sendable {
         }
     }
 }
-
-/// The one JSON form of a snapshot: ISO-8601 UTC times with a `Z`.
-public enum SnapshotJSON {
-    public static func encode(_ snapshot: Snapshot) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        return String(decoding: try encoder.encode(snapshot), as: UTF8.self)
-    }
-
-    public static func decode(_ json: String) throws -> Snapshot {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(Snapshot.self, from: Data(json.utf8))
-    }
-}

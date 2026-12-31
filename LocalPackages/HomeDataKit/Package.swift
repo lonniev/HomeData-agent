@@ -1,7 +1,7 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// HomeDataCore is SPEC.md as code: models, ids, parts and the wake rules. It has
+// HomeDataCore is SPEC.md as code: models, ids, device events and the wake rules. It has
 // no Apple-only imports, so it builds and tests anywhere Swift runs.
 //
 // HomeDataNostr does the NIP-44/NIP-59 work through rust-nostr's Swift SDK, the

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import HomeDataCore
 
-final class SnapshotPartsTests: XCTestCase {
+final class DeviceEventsTests: XCTestCase {
     let takenAt = Date(timeIntervalSince1970: 1_798_500_000)
 
     func snapshot(devices count: Int, readingsEach: Int) -> Snapshot {
@@ -22,40 +22,45 @@ final class SnapshotPartsTests: XCTestCase {
                         agent: AgentInfo(version: "0.1.0", platform: "iPadOS"), devices: devices)
     }
 
-    func testASmallHomeIsOnePartWithTheSpecTags() throws {
-        let parts = try SnapshotParts.split(snapshot(devices: 3, readingsEach: 2), answering: ["9b2e", "77aa"])
-        XCTAssertEqual(parts.count, 1)
-        XCTAssertEqual(parts[0].tags, [["v", "1"], ["part", "1", "1"], ["wake", "9b2e"], ["wake", "77aa"]])
-    }
-
-    func testAnEmptyHomeIsStillOneSnapshot() throws {
-        let parts = try SnapshotParts.split(snapshot(devices: 0, readingsEach: 0), answering: [])
-        XCTAssertEqual(parts.count, 1)
-        XCTAssertEqual(try SnapshotJSON.decode(parts[0].content).devices, [])
-    }
-
-    func testALargeHomeSplitsIntoPartsThatEachFitAWrap() throws {
-        let whole = snapshot(devices: 120, readingsEach: 12)
-        let parts = try SnapshotParts.split(whole, answering: ["9b2e"])
-        XCTAssertGreaterThan(parts.count, 1)
-
-        let decoded = try parts.map { try SnapshotJSON.decode($0.content) }
-        XCTAssertEqual(decoded.flatMap(\.devices), whole.devices, "every device once, in order")
-        for (index, (part, snapshot)) in zip(parts, decoded).enumerated() {
-            XCTAssertEqual(part.tags[1], ["part", String(index + 1), String(parts.count)])
-            XCTAssertEqual(part.tags.last, ["wake", "9b2e"])
-            XCTAssertEqual(snapshot.snapshotID, whole.snapshotID)
-            XCTAssertEqual(snapshot.takenAt, whole.takenAt)
-            XCTAssertEqual(snapshot.owners, whole.owners, "every part names the owners")
-            let rumor = try SnapshotParts.rumorBytes(content: part.content, tags: part.tags)
-            XCTAssertLessThanOrEqual(NIP44.sealBytes(rumorBytes: rumor), NIP44.maxPlaintextBytes)
+    func testEachDeviceIsItsOwnEventWithTheSpecTags() throws {
+        let whole = snapshot(devices: 3, readingsEach: 2)
+        let events = try DeviceEvents.events(for: whole, answering: ["9b2e", "77aa"])
+        XCTAssertEqual(events.count, 3)
+        for (event, device) in zip(events, whole.devices) {
+            XCTAssertEqual(event.tags, [["v", "2"], ["wake", "9b2e"], ["wake", "77aa"]])
+            let content = try DeviceEvents.decode(event.content)
+            XCTAssertEqual(content.v, 2)
+            XCTAssertEqual(content.device, device)
+            XCTAssertEqual(content.snapshotID, whole.snapshotID)
+            XCTAssertEqual(content.takenAt, whole.takenAt)
+            XCTAssertEqual(content.home, whole.home)
+            XCTAssertEqual(content.owners, whole.owners, "every device event names the owners")
+            XCTAssertFalse(event.content.contains("\"devices\""), "one device, not a list")
         }
+    }
+
+    func testALargeHomeStillSendsOneSmallEventPerDevice() throws {
+        let whole = snapshot(devices: 120, readingsEach: 12)
+        let events = try DeviceEvents.events(for: whole, answering: [])
+        XCTAssertEqual(try events.compactMap { try DeviceEvents.decode($0.content).device }, whole.devices)
+        for event in events {
+            let rumor = try DeviceEvents.rumorBytes(content: event.content, tags: event.tags)
+            XCTAssertLessThanOrEqual(NIP44.sealBytes(rumorBytes: rumor), NIP44.maxPlaintextBytes)
+            XCTAssertLessThan(event.content.utf8.count, 20_000, "one device stays far below the wrap limit")
+        }
+    }
+
+    func testAnEmptyHomeIsStillOneEventWithoutADevice() throws {
+        let events = try DeviceEvents.events(for: snapshot(devices: 0, readingsEach: 0), answering: [])
+        XCTAssertEqual(events.count, 1)
+        XCTAssertNil(try DeviceEvents.decode(events[0].content).device)
+        XCTAssertFalse(events[0].content.contains("\"device\""))
     }
 
     func testADeviceTooLargeForAnyWrapIsRefusedByName() {
         let huge = snapshot(devices: 1, readingsEach: 400)
-        XCTAssertThrowsError(try SnapshotParts.split(huge, answering: [])) { error in
-            XCTAssertEqual(error as? SnapshotPartsError, .deviceTooLarge(deviceID: huge.devices[0].deviceID))
+        XCTAssertThrowsError(try DeviceEvents.events(for: huge, answering: [])) { error in
+            XCTAssertEqual(error as? DeviceEventsError, .deviceTooLarge(deviceID: huge.devices[0].deviceID))
         }
     }
 

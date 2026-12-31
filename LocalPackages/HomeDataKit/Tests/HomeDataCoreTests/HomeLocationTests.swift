@@ -66,20 +66,20 @@ final class HomeLocationTests: XCTestCase {
     }
 
     func testSnapshotCarriesHomeLocationAndTheOldName() throws {
-        var snapshot = try SnapshotJSON.decode(SpecExampleTests.exampleContent())
+        var snapshot = try DeviceEvents.decode(SpecExampleTests.exampleContent())
         let payload = AgentLocation(lat: 44.3, lon: -72.6, precision: .city, place: "Montpelier, VT", at: at)
         snapshot.homeLocation = payload
         snapshot.agentLocation = payload
-        let json = try SnapshotJSON.encode(snapshot)
+        let json = try DeviceEvents.encode(snapshot)
         XCTAssertTrue(json.contains("\"home_location\""), json)
         XCTAssertTrue(json.contains("\"agent_location\""), json)
-        let decoded = try SnapshotJSON.decode(json)
+        let decoded = try DeviceEvents.decode(json)
         XCTAssertEqual(decoded.homeLocation, payload)
         XCTAssertEqual(decoded.agentLocation, payload)
 
         snapshot.homeLocation = nil
         snapshot.agentLocation = nil
-        let empty = try SnapshotJSON.encode(snapshot)
+        let empty = try DeviceEvents.encode(snapshot)
         XCTAssertFalse(empty.contains("home_location"), empty)
         XCTAssertFalse(empty.contains("agent_location"), empty)
     }

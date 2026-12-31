@@ -21,8 +21,8 @@ The wire format is the agent's to define: see [SPEC.md](SPEC.md).
 | `SPEC.md` | the wire format |
 
 HomeDataKit has two libraries. **HomeDataCore** has no Apple-only imports: the
-snapshot JSON, the uuid5 `device_id`, splitting a snapshot into parts under the
-NIP-44 limit, the wake rules and expiry. **HomeDataNostr** builds and opens the
+snapshot JSON, the uuid5 `device_id`, one event per device
+under the NIP-44 limit, the wake rules and expiry. **HomeDataNostr** builds and opens the
 gift wraps with [rust-nostr's Swift SDK](https://github.com/rust-nostr/nostr-sdk-swift)
 (the library and minor version tollbooth-dpyc verifies with), talks to the
 relays, and keeps the agent's key in the Keychain.
