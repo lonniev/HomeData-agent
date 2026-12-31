@@ -3,7 +3,7 @@
 A monitor-only home SCADA for Apple Home. This repository is the **agent**: a
 small SwiftUI app (Mac Catalyst and iPadOS, HomeKit entitlement) that runs in
 the house, reads every sensor HomeKit exposes (Matter and Thread devices
-included), and publishes snapshots to Nostr under its own npub. Each snapshot
+included), and publishes Device Reports to Nostr under its own npub. Each Device Report
 is NIP-44 encrypted and NIP-59 gift-wrapped to every reader npub on an
 allowlist kept in the app, so any Nostr client holding one of those keys can
 read it; [HomeData-mcp](https://github.com/lonniev/HomeData-mcp) is one such
@@ -21,7 +21,7 @@ The wire format is the agent's to define: see [SPEC.md](SPEC.md).
 | `SPEC.md` | the wire format |
 
 HomeDataKit has two libraries. **HomeDataCore** has no Apple-only imports: the
-snapshot JSON, the uuid5 `device_id`, one event per device
+Device Report JSON, the uuid5 `device_id`, one report per device
 under the NIP-44 limit, the wake rules and expiry. **HomeDataNostr** builds and opens the
 gift wraps with [rust-nostr's Swift SDK](https://github.com/rust-nostr/nostr-sdk-swift)
 (the library and minor version tollbooth-dpyc verifies with), talks to the

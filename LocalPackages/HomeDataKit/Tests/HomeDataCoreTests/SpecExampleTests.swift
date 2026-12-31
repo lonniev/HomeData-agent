@@ -10,18 +10,18 @@ final class SpecExampleTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("SPEC.md")
 
-    /// The example snapshot content: the ```json block that has a `snapshot_id`.
+    /// The example Device Report content: the ```json block that has a `device`.
     static func exampleContent() throws -> String {
         let spec = try String(contentsOf: specURL, encoding: .utf8)
         let blocks = spec.components(separatedBy: "```json\n").dropFirst()
             .compactMap { $0.components(separatedBy: "\n```").first }
-        return try XCTUnwrap(blocks.first { $0.contains("\"snapshot_id\"") })
+        return try XCTUnwrap(blocks.first { $0.contains("\"device\"") })
     }
 
     func testExampleDeviceIDsDeriveFromTheirHomeKitIdentifiers() throws {
         let snapshot = try DeviceEvents.decode(Self.exampleContent())
         let derived = DeviceID.forAccessory(try XCTUnwrap(UUID(uuidString: "3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")))
-        XCTAssertEqual(derived, snapshot.device?.deviceID)
+        XCTAssertEqual(derived, snapshot.device.deviceID)
         XCTAssertEqual(derived, "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc")
     }
 
@@ -34,7 +34,6 @@ final class SpecExampleTests: XCTestCase {
     func testExampleDecodesToTheSpecifiedValues() throws {
         let snapshot = try DeviceEvents.decode(Self.exampleContent())
         XCTAssertEqual(snapshot.v, 2)
-        XCTAssertEqual(snapshot.snapshotID, "d2ef82e2-345a-4b30-936b-4d558a6e4659")
         XCTAssertEqual(snapshot.takenAt, Date(timeIntervalSince1970: 1_798_500_000))
         XCTAssertEqual(snapshot.home, HomeRef(id: "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", name: "Farmhouse"))
         XCTAssertEqual(snapshot.owners, ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"])
@@ -43,7 +42,7 @@ final class SpecExampleTests: XCTestCase {
         XCTAssertEqual(snapshot.agentLocation, AgentLocation(lat: 44.3, lon: -72.6, precision: .city,
                                                              place: "Montpelier, VT",
                                                              at: Date(timeIntervalSince1970: 1_798_496_467)))
-        let mudroom = try XCTUnwrap(snapshot.device)
+        let mudroom = snapshot.device
         XCTAssertTrue(mudroom.reachable)
         XCTAssertEqual(mudroom.battery, Battery(level: 82, low: false, charging: nil))
         XCTAssertEqual(mudroom.readings.map(\.value), [.number(18.4), .number(41)])

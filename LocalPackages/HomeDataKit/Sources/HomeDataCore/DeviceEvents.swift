@@ -11,13 +11,11 @@ public enum DeviceEventsError: Error, Equatable {
     case deviceTooLarge(deviceID: String)
 }
 
-/// The content of one device's kind 4360 rumor (SPEC.md, "Snapshot"): the
-/// snapshot's own fields with a single `device` in place of `devices`.
-/// `device` is absent only when the home has no included devices, so the
-/// home, its owners and a wake's answer are still published.
+/// The content of one Device Report, a kind 4360 rumor (SPEC.md, "Device
+/// Report"): one device with its room and readings, when it was reported,
+/// and the home it belongs to. Each report stands alone.
 public struct DeviceEventContent: Codable, Equatable, Sendable {
     public var v: Int
-    public var snapshotID: String
     public var takenAt: Date
     public var home: HomeRef
     public var owners: [String]
@@ -25,11 +23,10 @@ public struct DeviceEventContent: Codable, Equatable, Sendable {
     public var agent: AgentInfo
     public var agentLocation: AgentLocation?
     public var homeLocation: AgentLocation?
-    public var device: Device?
+    public var device: Device
 
-    public init(snapshot: Snapshot, device: Device?) {
+    public init(snapshot: Snapshot, device: Device) {
         v = snapshot.v
-        snapshotID = snapshot.snapshotID
         takenAt = snapshot.takenAt
         home = snapshot.home
         owners = snapshot.owners
@@ -42,26 +39,24 @@ public struct DeviceEventContent: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case v, home, owners, readers, agent, device
-        case snapshotID = "snapshot_id"
         case takenAt = "taken_at"
         case agentLocation = "agent_location"
         case homeLocation = "home_location"
     }
 }
 
-/// Publishes each device as its own rumor (SPEC.md, "Snapshot").
+/// Publishes each device as its own Device Report (SPEC.md, "Device Report").
 ///
 /// A whole home in one wrap grew past what every relay keeps, so each device
-/// goes out on its own, small enough for any relay. All of one snapshot's
-/// events share its `snapshot_id` and `taken_at`.
+/// goes out on its own, small enough for any relay. A report is independent
+/// of the others: readers tell which home it belongs to by its `home.id`.
 public enum DeviceEvents {
     public static func events(for snapshot: Snapshot, answering wakeIDs: [String]) throws -> [DeviceEvent] {
         let tags = HomeDataSpec.snapshotTags(answering: wakeIDs)
-        let devices: [Device?] = snapshot.devices.isEmpty ? [nil] : snapshot.devices
-        return try devices.map { device in
+        return try snapshot.devices.map { device in
             let content = try encode(DeviceEventContent(snapshot: snapshot, device: device))
             if NIP44.sealBytes(rumorBytes: try rumorBytes(content: content, tags: tags)) > NIP44.maxPlaintextBytes {
-                throw DeviceEventsError.deviceTooLarge(deviceID: device?.deviceID ?? "")
+                throw DeviceEventsError.deviceTooLarge(deviceID: device.deviceID)
             }
             return DeviceEvent(tags: tags, content: content)
         }

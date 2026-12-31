@@ -31,7 +31,6 @@ final class DeviceEventsTests: XCTestCase {
             let content = try DeviceEvents.decode(event.content)
             XCTAssertEqual(content.v, 2)
             XCTAssertEqual(content.device, device)
-            XCTAssertEqual(content.snapshotID, whole.snapshotID)
             XCTAssertEqual(content.takenAt, whole.takenAt)
             XCTAssertEqual(content.home, whole.home)
             XCTAssertEqual(content.owners, whole.owners, "every device event names the owners")
@@ -42,7 +41,7 @@ final class DeviceEventsTests: XCTestCase {
     func testALargeHomeStillSendsOneSmallEventPerDevice() throws {
         let whole = snapshot(devices: 120, readingsEach: 12)
         let events = try DeviceEvents.events(for: whole, answering: [])
-        XCTAssertEqual(try events.compactMap { try DeviceEvents.decode($0.content).device }, whole.devices)
+        XCTAssertEqual(try events.map { try DeviceEvents.decode($0.content).device }, whole.devices)
         for event in events {
             let rumor = try DeviceEvents.rumorBytes(content: event.content, tags: event.tags)
             XCTAssertLessThanOrEqual(NIP44.sealBytes(rumorBytes: rumor), NIP44.maxPlaintextBytes)
@@ -50,11 +49,17 @@ final class DeviceEventsTests: XCTestCase {
         }
     }
 
-    func testAnEmptyHomeIsStillOneEventWithoutADevice() throws {
+    func testAHomeWithNoIncludedDevicesPublishesNoReport() throws {
         let events = try DeviceEvents.events(for: snapshot(devices: 0, readingsEach: 0), answering: [])
-        XCTAssertEqual(events.count, 1)
-        XCTAssertNil(try DeviceEvents.decode(events[0].content).device)
-        XCTAssertFalse(events[0].content.contains("\"device\""))
+        XCTAssertEqual(events, [])
+    }
+
+    func testAReportCarriesNoSnapshotID() throws {
+        let events = try DeviceEvents.events(for: snapshot(devices: 2, readingsEach: 1), answering: [])
+        XCTAssertEqual(events.count, 2)
+        for event in events {
+            XCTAssertFalse(event.content.contains("snapshot_id"), event.content)
+        }
     }
 
     func testADeviceTooLargeForAnyWrapIsRefusedByName() {
