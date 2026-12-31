@@ -88,12 +88,12 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     }
 
     private func placed(_ accessory: HMAccessory, at now: Date) -> PlacedDevice {
-            let primary = accessory.services.first(where: \.isPrimaryService)
-            let power = powerState(accessory, now)
-            return PlacedDevice(device: device(accessory, now),
-                                roomID: accessory.room?.uniqueIdentifier.uuidString.lowercased(),
-                                primaryService: primary?.name, primaryServiceType: primary?.serviceType,
-                                hasPowerToggle: power.hasToggle, powerOn: power.isOn)
+        let primary = accessory.services.first(where: \.isPrimaryService)
+        let power = powerState(accessory, now)
+        return PlacedDevice(device: device(accessory, now),
+                            roomID: accessory.room?.uniqueIdentifier.uuidString.lowercased(),
+                            primaryService: primary?.name, primaryServiceType: primary?.serviceType,
+                            hasPowerToggle: power.hasToggle, powerOn: power.isOn)
     }
 
     /// The dashboard's devices from the values current now, without reading
