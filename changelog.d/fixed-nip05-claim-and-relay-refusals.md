@@ -1,0 +1,2 @@
+- The dashboard warns when the agent's NIP-05 is listed by its domain for another key, or is not listed at all. The app still only publishes the name the owner set; it does not register names.
+- The Relays tile shows why a relay refused the agent's own profile or relay list, such as "blocked: pubkey not allowed", and asks a disconnected relay to connect again.

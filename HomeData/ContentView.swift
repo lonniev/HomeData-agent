@@ -77,6 +77,9 @@ private struct StatusStrip: View {
                 if !agent.settings.agentNip05.isEmpty {
                     Text(KeyEntry.shorten(agent.npub)).font(.caption2.monospaced()).foregroundStyle(.secondary)
                 }
+                if let warning = nip05Warning {
+                    Text(warning).font(.caption2).foregroundStyle(.orange).lineLimit(3)
+                }
             }
             StatusTile(title: "Last published", systemImage: "clock") {
                 if agent.isPublisher {
@@ -107,8 +110,13 @@ private struct StatusStrip: View {
             StatusTile(title: "Relays", systemImage: "antenna.radiowaves.left.and.right") {
                 ForEach(agent.relays) { relay in
                     HStack(spacing: 6) {
-                        Circle().fill(relay.connected ? .green : .red).frame(width: 8, height: 8)
-                        Text(Self.host(relay.url)).font(.caption).lineLimit(1)
+                        Circle().fill(relay.connected && relay.refused == nil ? .green : .red).frame(width: 8, height: 8)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(Self.host(relay.url)).font(.caption).lineLimit(1)
+                            if let refused = relay.refused {
+                                Text(refused).font(.caption2).foregroundStyle(.red).lineLimit(2)
+                            }
+                        }
                     }
                 }
             }
@@ -117,6 +125,17 @@ private struct StatusStrip: View {
 
     static func host(_ url: String) -> String {
         URL(string: url)?.host() ?? url
+    }
+
+    /// Shown when the agent's NIP-05 does not name this agent's key.
+    private var nip05Warning: String? {
+        let name = agent.settings.agentNip05
+        guard let identifier = Nip05Identifier.parse(name) else { return nil }
+        switch agent.nip05Check {
+        case .otherKey: return "\(identifier.domain) lists \(name) for another key"
+        case .unlisted: return "\(identifier.domain) does not list \(name)"
+        case .verified, .unreachable, nil: return nil
+        }
     }
 }
 
