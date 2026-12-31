@@ -8,6 +8,11 @@ import HomeKit
 @MainActor
 final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     var onHomesChange: () -> Void = {}
+    /// A value arrived after the last snapshot was assembled: a read that
+    /// answered late, or a change HomeKit notified. The dashboard shows it now
+    /// rather than at the next publish.
+    var onValuesArrived: () -> Void = {}
+    private var dashboardRefreshScheduled = false
     /// How the last snapshot's reads went, for the dashboard.
     private(set) var lastReads: ReadTally?
 
@@ -41,7 +46,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
                                didUpdateValueFor characteristic: HMCharacteristic) {
         let id = characteristic.uniqueIdentifier
         let arrived = Date()
-        Task { @MainActor in self.observations.record(id, at: arrived) }
+        Task { @MainActor in self.record(id, at: arrived) }
     }
 
     /// Reads every readable characteristic now and assembles the snapshot from
@@ -58,7 +63,18 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         let info = Bundle.main.infoDictionary
         let agent = AgentInfo(version: info?["CFBundleShortVersionString"] as? String ?? "",
                               platform: ProcessInfo.processInfo.isMacCatalystApp ? "macCatalyst" : "iPadOS")
-        let placed = home.accessories.map { accessory in
+        let placed = placedDevices(of: home, at: now)
+        let snapshot = Snapshot(takenAt: now, home: ref, owners: owners, readers: readers, agent: agent,
+                                devices: placed.map(\.device))
+        lastReads = ReadTally(asked: tally.asked, answered: tally.answered, refused: tally.refused,
+                              published: placed.reduce(0) { $0 + $1.device.readings.count })
+        return (snapshot, placed)
+    }
+
+    /// Every device as the values current at `now` describe it, read from what
+    /// HomeKit has already delivered. Reads nothing.
+    private func placedDevices(of home: HMHome, at now: Date) -> [PlacedDevice] {
+        home.accessories.map { accessory in
             let primary = accessory.services.first(where: \.isPrimaryService)
             let power = powerState(accessory, now)
             return PlacedDevice(device: device(accessory, now),
@@ -66,11 +82,23 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
                                 primaryService: primary?.name, primaryServiceType: primary?.serviceType,
                                 hasPowerToggle: power.hasToggle, powerOn: power.isOn)
         }
-        let snapshot = Snapshot(takenAt: now, home: ref, owners: owners, readers: readers, agent: agent,
-                                devices: placed.map(\.device))
-        lastReads = ReadTally(asked: tally.asked, answered: tally.answered, refused: tally.refused,
-                              published: placed.reduce(0) { $0 + $1.device.readings.count })
-        return (snapshot, placed)
+    }
+
+    /// The dashboard's devices from the values current now, without reading
+    /// HomeKit again.
+    func currentDevices() -> [PlacedDevice]? {
+        home.map { placedDevices(of: $0, at: Date()) }
+    }
+
+    /// Keeps a value HomeKit delivered and lets the dashboard show it.
+    private func record(_ id: UUID, at time: Date) {
+        observations.record(id, at: time)
+        guard !dashboardRefreshScheduled else { return }
+        dashboardRefreshScheduled = true
+        Task { @MainActor in
+            self.dashboardRefreshScheduled = false
+            self.onValuesArrived()
+        }
     }
 
     /// Becomes each accessory's delegate and asks HomeKit to notify every
@@ -97,15 +125,24 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         let refused = Refusals()
         let answered = await BoundedReads.run(Set(byID.keys), deadline: HomeDataSpec.readDeadline) { @MainActor id in
             guard let characteristic = byID[id] else { return nil }
-            do {
-                try await characteristic.readValue()
-            } catch {
+            // In its own task, so the deadline cancelling this one does not
+            // cancel the read: a late answer is still recorded when it arrives.
+            let outcome = await Task { @MainActor () -> Result<Date, any Error> in
+                do {
+                    try await characteristic.readValue()
+                } catch {
+                    return .failure(error)
+                }
+                let arrived = Date()
+                self.record(id, at: arrived)
+                return .success(arrived)
+            }.value
+            switch outcome {
+            case .success(let arrived): return arrived
+            case .failure(let error):
                 refused.counts[(error as NSError).code, default: 0] += 1
                 return nil
             }
-            let arrived = Date()
-            self.observations.record(id, at: arrived)
-            return arrived
         }
         return (byID.count, answered.count, refused.counts)
     }

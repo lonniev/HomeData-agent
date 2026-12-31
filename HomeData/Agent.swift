@@ -106,6 +106,7 @@ final class Agent {
             problem = "The agent's key could not be loaded from the Keychain: \(error)"
         }
         home.onHomesChange = { [weak self] in self?.restart() }
+        home.onValuesArrived = { [weak self] in self?.showCurrentValues() }
         cloud.onExternalChange = { [weak self] in self?.adoptCloud() }
         locator.onFix = { [weak self] in self?.saveFix() }
         publishProfile()
@@ -192,6 +193,13 @@ final class Agent {
             PublisherElection.publisher(ofHome: $0, devices: agentDevices, choice: cloud.publisherChoice(home: $0))
         }
         return isPublisher != wasPublisher
+    }
+
+    /// Shows values that arrived after the last snapshot, such as reads that
+    /// answered after the read deadline, on the dashboard now. Publishes nothing.
+    private func showCurrentValues() {
+        guard !devices.isEmpty, let current = home.currentDevices() else { return }
+        devices = current
     }
 
     private func refreshHome() {
