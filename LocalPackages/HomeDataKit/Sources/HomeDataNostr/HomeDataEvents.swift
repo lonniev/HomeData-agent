@@ -12,15 +12,15 @@ public enum HomeDataEvents {
         keys.compactMap { try? PublicKey.parse(publicKey: $0).toHex() }
     }
 
-    /// One gift wrap per part per reader. Each rumor is a kind 4360 dated
+    /// One gift wrap per device per reader. Each rumor is a kind 4360 dated
     /// `taken_at`; each wrap expires 5 days after `taken_at`.
     public static func snapshotWraps(_ snapshot: Snapshot, answering wakeIDs: [String],
                                      readers: [PublicKey], agent: Keys) throws -> [Event] {
         let takenAt = timestamp(snapshot.takenAt)
         let expiration = Tag.expiration(timestamp: timestamp(HomeDataSpec.snapshotExpiry(takenAt: snapshot.takenAt)))
-        return try SnapshotParts.split(snapshot, answering: wakeIDs).flatMap { part in
-            let rumor = EventBuilder(kind: Kind(kind: HomeDataSpec.snapshotKind), content: part.content)
-                .tags(tags: try part.tags.map { try Tag.parse(data: $0) })
+        return try DeviceEvents.events(for: snapshot, answering: wakeIDs).flatMap { event in
+            let rumor = EventBuilder(kind: Kind(kind: HomeDataSpec.snapshotKind), content: event.content)
+                .tags(tags: try event.tags.map { try Tag.parse(data: $0) })
                 .customCreatedAt(createdAt: takenAt)
                 .finalizeUnsigned(publicKey: agent.publicKey())
             return try readers.map { try giftWrap(rumor, to: $0, from: agent, expiration: expiration) }

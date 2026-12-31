@@ -44,8 +44,8 @@ final class HomeDataEventsTests: XCTestCase {
         let rumor = gift.rumor()
         XCTAssertEqual(rumor.kind().asU16(), HomeDataSpec.snapshotKind)
         XCTAssertEqual(rumor.createdAt().asSecs(), 1_798_500_000)
-        XCTAssertEqual(rumor.tags().map { $0.toVec() }, [["v", "1"], ["part", "1", "1"], ["wake", "9b2e"]])
-        XCTAssertEqual(try SnapshotJSON.decode(rumor.content()), snapshot)
+        XCTAssertEqual(rumor.tags().map { $0.toVec() }, [["v", "2"], ["wake", "9b2e"]])
+        XCTAssertEqual(try DeviceEvents.decode(rumor.content()).device, snapshot.devices[0])
 
         XCTAssertThrowsError(try UnwrappedGift.fromGiftWrap(signer: second, giftWrap: wrap),
                              "a wrap for one reader does not open for another")
@@ -66,7 +66,7 @@ final class HomeDataEventsTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
         XCTAssertEqual(json["readers"] as? [String], [reader.publicKey().toHex()])
         XCTAssertEqual(json["owners"] as? [String], withReaders.owners)
-        XCTAssertEqual(try SnapshotJSON.decode(content), withReaders)
+        XCTAssertEqual(try DeviceEvents.decode(content), DeviceEventContent(snapshot: withReaders, device: withReaders.devices[0]))
     }
 
     func testAnAllowlistedReadersWakeIsAccepted() throws {

@@ -1,8 +1,8 @@
 # HomeData event spec
 
-`draft` `v1`
+`draft` `v2`
 
-How the HomeData agent publishes Apple Home snapshots to Nostr, and how a
+How the HomeData agent publishes Apple Home Device Reports to Nostr, and how a
 reader asks for a fresh one. This spec belongs to the publisher; readers
 (HomeData-mcp, a FolioSteward peer, any Nostr client) implement it from here.
 
@@ -21,17 +21,17 @@ for copying into readers. A home is a HomeKit home, not an app install.
 Each agent install reads one, the first one HomeKit lists. Several devices
 (a Mac and an iPad, for example) can run the agent for the same home, but
 only one of them publishes it at a time (see One publisher per Home). Each
-snapshot names that home in `home` (below), and agents on one Apple ID
+Device Report names that home in `home` (below), and agents on one Apple ID
 give it the same `home.id` (see Home id).
 
 The **reader allowlist** is a list of npubs kept in the app. A reader is any
 key on it, for example HomeData-mcp's operator npub or a person's own npub.
-Removing a reader stops future snapshots to it. Snapshots it already holds
+Removing a reader stops future Device Reports to it. Reports it already holds
 stay readable until they expire (see below).
 
 The **owners** are the patron npubs who own the home, also kept in the app,
-at least one. Every snapshot names them (`owners`, below), so a reader that
-serves snapshots to others knows whom this home belongs to. An owner need not
+at least one. Every Device Report names them (`owners`, below), so a reader that
+serves reports to others knows whom this home belongs to. An owner need not
 be a reader, and a reader need not be an owner.
 
 The owners, the readers and the publish interval sync through iCloud
@@ -46,16 +46,16 @@ syncs: each device keeps its own agent identity.
 |---|---|---|
 | `0` | Profile (NIP-01) | public, the agent's name and NIP-05 |
 | `10002` | Relay list (NIP-65) | public, the agent's relays |
-| `1059` | Gift wrap ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)) | snapshots and wakes, wrapped |
+| `1059` | Gift wrap ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)) | Device Reports and wakes, wrapped |
 | `13` | Seal (NIP-59) | inside a gift wrap |
-| `4360` | HomeData snapshot | rumor inside a seal, agent → reader |
+| `4360` | HomeData Device Report | rumor inside a seal, agent → reader |
 | `4361` | HomeData wake | rumor inside a seal, reader → agent |
 
 4360 and 4361 are in the regular range (1000–9999) and are not in the
 [registry of kinds](https://github.com/nostr-protocol/registry-of-kinds) as
-of 2026-12-28. Both are regular, not replaceable: each snapshot is a record
+of 2026-12-28. Both are regular, not replaceable: each Device Report is a record
 of one moment, and history is the unexpired wraps on the relays. They never appear on a relay
-in the clear, so relays see snapshots and wakes only as kind 1059.
+in the clear, so relays see Device Reports and wakes only as kind 1059.
 
 ## Encryption
 
@@ -70,7 +70,7 @@ the seal and the gift wrap all carry the real time they were made.
 3. **Gift-wrap** the seal: kind 1059, signed by a fresh random key,
    `content` = the seal NIP-44-encrypted to the recipient.
 
-The agent wraps each snapshot once per allowlisted reader. A reader accepts
+The agent wraps each Device Report once per allowlisted reader. A reader accepts
 a rumor only when the seal's signature verifies and the seal's `pubkey`
 equals the rumor's `pubkey` and the agent npub it was given.
 
@@ -79,10 +79,10 @@ equals the rumor's `pubkey` and the agent npub it was given.
 | Tag | Value |
 |---|---|
 | `p` | the recipient's hex pubkey |
-| `expiration` | [NIP-40](https://github.com/nostr-protocol/nips/blob/master/40.md): snapshot time + 5 days; wake time + 60 seconds |
+| `expiration` | [NIP-40](https://github.com/nostr-protocol/nips/blob/master/40.md): report time + 5 days; wake time + 60 seconds |
 
 NIP-59 suggests backdating a wrap's `created_at` to hide when it was sent.
-HomeData does not: a snapshot every few minutes already says when the agent
+HomeData does not: a report every few minutes already says when the agent
 is running, so backdating would hide nothing and would only make readers look
 two days further back. A wrap's `created_at` is when it was made, and readers
 filter with `since` exactly as far back as they need.
@@ -105,23 +105,25 @@ Readers send wakes to the same relays.
 | reader | `{"kinds": [1059], "#p": ["<reader pubkey>"]}` |
 | agent | `{"kinds": [1059], "#p": ["<agent pubkey>"]}` |
 
-## Snapshot (kind 4360)
+## Device Report (kind 4360)
 
-The agent publishes a full snapshot every 5 minutes (configurable in the
-app) and once for each wake. A snapshot is the whole home, not a delta, so
-any one snapshot stands alone.
+Every 5 minutes (configurable in the app), and once for each wake, the
+agent publishes one Device Report per included device. A Device Report is
+one device as the agent saw it at `taken_at`, not a delta. Each report is
+independent: it names its home in `home`, and readers use `home.id` to
+correlate reports to a home. Nothing groups a publish's reports into a set,
+and a reader never waits for, or reassembles, a full set.
 
 ### Rumor tags
 
 | Tag | Value |
 |---|---|
-| `v` | spec major version, `"1"` |
-| `part` | `["part", "<n>", "<of>"]`, 1-based |
-| `wake` | optional, repeated: the id of each wake rumor this snapshot answers |
+| `v` | spec major version, `"2"` |
+| `wake` | optional, repeated: the id of each wake rumor this report answers |
 
-NIP-44 caps a plaintext at 65,535 bytes. When a home's snapshot will not fit
-in one wrap, the agent splits `devices` across parts that share one
-`snapshot_id` and `taken_at`. Each part is valid on its own.
+Each device is published as its own rumor, so every report stays small
+enough for any relay to keep and any reader to return. A home with no
+included devices publishes nothing: there is no device to report.
 
 ### Content
 
@@ -131,21 +133,20 @@ Times are ISO-8601 UTC with a `Z`. Readers ignore fields they do not know.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `v` | int | spec major version (`1`) |
-| `snapshot_id` | uuid4 | one per snapshot, shared by its parts |
-| `taken_at` | time | when the agent assembled the snapshot |
-| `home` | object | `{id, name}` for the HomeKit home this snapshot is about. `id` is the HomeData home id (see Home id), an opaque UUID string: readers compare it exactly and never parse it. `name` is `HMHome.name` |
+| `v` | int | spec major version (`2`) |
+| `taken_at` | time | when the agent made this report |
+| `home` | object | `{id, name}` for the HomeKit home this device belongs to. `id` is the HomeData home id (see Home id), an opaque UUID string: readers compare it exactly and never parse it. `name` is `HMHome.name` |
 | `owners` | array of hex pubkeys | the home's owners, at least one (see Keys) |
-| `readers` | array of hex pubkeys | the reader allowlist (see Keys), the same on every device of the Apple ID. A reader that serves snapshots to others may also serve them to these |
+| `readers` | array of hex pubkeys | the reader allowlist (see Keys), the same on every device of the Apple ID. A reader that serves reports to others may also serve them to these |
 | `agent` | object | `version` (app version), `platform` (`macCatalyst` or `iPadOS`) |
 | `home_location` | object, optional | where the Home is, when the owner shares it (see Home location). Absent when not shared |
 | `agent_location` | object, optional | the same value as `home_location`, kept for one release so readers that still look for this name keep working. Absent when not shared |
-| `devices` | array | one entry per HomeKit accessory the homeowner included, below |
+| `device` | object | the one HomeKit accessory this report carries, below |
 
-Older snapshots may carry `home` as a string (the name only). Readers
+Older reports may carry `home` as a string (the name only). Readers
 accept both forms and treat a string as `{"id": null, "name": <the string>}`.
 
-The snapshot carries only devices the homeowner included; excluded devices and devices in excluded rooms are left out entirely.
+A publish reports only devices the homeowner included; excluded devices and devices in excluded rooms are left out entirely.
 
 A **device**:
 
@@ -170,7 +171,7 @@ appears without an app update.
 | `service_type` | string | `HMService.serviceType` (HAP UUID) |
 | `characteristic_type` | string | `HMCharacteristic.characteristicType` (HAP UUID); readers map it to a meaning |
 | `name` | string | `localizedDescription`, for people only; never a key |
-| `value` | number \| bool \| string \| null | the value HomeKit gave in this snapshot's reads; discrete states (contact, occupancy, lock state…) are their HAP integer |
+| `value` | number \| bool \| string \| null | the value HomeKit gave for this report; discrete states (contact, occupancy, lock state…) are their HAP integer |
 | `format` | string | `HMCharacteristicMetadata.format` (`bool`, `uint8`, `float`, `string`…) |
 | `unit` | string \| null | from the metadata: `°C`, `°F`, `%`, `deg`, `lx`, `s`, `µg/m³`, `ppm`; `null` when unitless |
 | `observed_at` | time | when this value arrived from HomeKit: a read's answer or a notified change (see Reads) |
@@ -208,23 +209,23 @@ location is set yet. After that it stays until someone taps
 "Set Home location to here" on an iPhone or iPad. It is not tracked
 continuously. The Mac never uses Core Location and never carries the
 `com.apple.security.personal-information.location` entitlement. Every
-device, the Mac included, puts the synced value into its snapshots.
+device, the Mac included, puts the synced value into its Device Reports.
 Settings on every device shows the current Home location and the device
-that set it. Without a stored location, snapshots carry no location.
-A reader that serves snapshots to others shows the location only to the
-home's owners and readers, like everything else in the snapshot. Readers
+that set it. Without a stored location, Device Reports carry no location.
+A reader that serves reports to others shows the location only to the
+home's owners and readers, like everything else in the report. Readers
 that do not know the field ignore it.
 
 ### Reads
 
 Flaky and unreachable accessories are common in homes, so nothing waits on
-one. For each snapshot the agent reads every readable characteristic of
+one. For each publish the agent reads every readable characteristic of
 every accessory at once and waits at most 4 seconds. The publish timer and
 wake answers therefore never wait longer than that on HomeKit.
 
 Reads alone are not enough. HomeKit refuses reads from an app in the
 background (`HMError` 80), and sleepy battery sensors often miss the
-deadline, so snapshots built only from on-time answers went out with no
+deadline, so reports built only from on-time answers went out with no
 readings at all. The agent therefore also asks HomeKit to notify every
 characteristic that can notify, and records when each value arrives, from
 an on-time read, a late read or a notified change. Notifications keep
@@ -233,13 +234,13 @@ arriving in the background once turned on.
 - A characteristic is published when its value arrived within the last 15
   minutes, or at any time while HomeKit notifies its changes (the value it
   last sent is then still its value). `observed_at` is always when that
-  value arrived, never the snapshot's time.
+  value arrived, never the report's time.
 - Anything else is left out of `readings`: a value HomeKit never delivered,
   or one that arrived longer ago with nothing keeping it current.
 - `battery` is `null` when none of the Battery service's values is current.
 - An accessory none of whose values is current goes out with
   `reachable: false`, `battery: null` and no readings.
-- The app shows how the last snapshot's reads went (answered, refused by
+- The app shows how the last publish's reads went (answered, refused by
   HomeKit error code, late, values published) so a homeowner can see why a
   reading is missing.
 
@@ -310,7 +311,7 @@ laptop's lid or choosing Sleep still sleeps the Mac, and it publishes
 nothing until it wakes.
 
 Until a new device's first announcement reaches the others, two of them may
-briefly both publish. Readers lose nothing: they group snapshots by
+briefly both publish. Readers lose nothing: they group Device Reports by
 `home.id`, which every agent on the Apple ID shares, so a change of
 publisher keeps the same home, only from a different agent npub.
 
@@ -330,7 +331,7 @@ Removing and re-adding an accessory in Apple Home gives it a new
 
 `HMAccessory.uniqueIdentifier` is per device, like every HomeKit
 identifier, so two agents publishing the same Home give the same accessory
-different `device_id`s. A reader that combines agents' snapshots of one
+different `device_id`s. A reader that combines agents' reports of one
 Home matches devices across agents by `accessory` and `room`, not by
 `device_id`.
 
@@ -350,51 +351,61 @@ The agent accepts a wake only when:
 3. the rumor's kind is 4361 and its `created_at` is within the last 60 seconds.
 
 Anything else is dropped without a reply. For accepted wakes the agent
-publishes one fresh snapshot to every reader, tagged `wake` with the ids of
-all the wakes it answers; wakes that arrive while a snapshot is being built
-are answered by that snapshot.
+publishes one fresh Device Report per included device to every reader,
+tagged `wake` with the ids of all the wakes it answers; wakes that arrive
+while a publish is being built are answered by that publish's reports.
 
 ChartRemotely's wake is a public kind 30078 signed by its operator. Here the
 waker is a reader, and a public wake would show which npubs read which home,
-so the wake is gift-wrapped like the snapshot. The agent then needs a single
+so the wake is gift-wrapped like a Device Report. The agent then needs a single
 subscription.
 
 ## Reader behavior
 
-- Readers fetch snapshots from the relays on demand, for example when an
+- Readers fetch Device Reports from the relays on demand, for example when an
   MCP tool is called. They do not need a standing subscription.
 - A reader that needs live data sends a wake (4361) and then fetches the
-  answering snapshot.
+  reports that answer it. It uses whatever reports have arrived, merged
+  with the reports it already holds, and never waits for every device.
 - The agent publishes only to Nostr relays. It never pushes to a reader's
   endpoint.
 - History is whatever unexpired wraps the relays hold: up to 5 days.
-- A reader that serves snapshots to others (HomeData-mcp, a FolioSteward
-  peer) gives a home's snapshots only to a caller whose npub is in that
-  snapshot's `owners` or `readers`. The lists are inside the rumor, and
+- A reader that serves reports to others (HomeData-mcp, a FolioSteward
+  peer) gives a home's Device Reports only to a caller whose npub is in that
+  report's `owners` or `readers`. The lists are inside the rumor, and
   the seal proves the agent wrote them, so they need no other source of
   truth.
-- Snapshots that carry the same `home.id` are one home, even when several
+- A reader keeps a bounded subset of the Device Reports it has fetched, and
+  on each read fetches only reports newer than the newest it holds.
+- A reader builds a home's view from the held reports that carry that
+  home's `home.id`: for each device (matched across agents by `accessory`
+  and `room`), the newest report by `taken_at`. It returns at once. There
+  is nothing to reassemble and no completeness to check. A device whose
+  newest report did not arrive shows its last known reading from an earlier
+  held report, or is absent.
+- Device Reports that carry the same `home.id` are one home, even when several
   agents published them, as after a change of publisher. Different
-  `home.id` values stay separate, even from one agent. A snapshot with no `home.id` is grouped by the agent npub.
+  `home.id` values stay separate, even from one agent. A report with no `home.id` is grouped by the agent npub.
 
 ## Versioning
 
 `v` is the spec's major version, in the rumor tag and in the content.
 Adding fields does not change it; readers ignore what they do not know. A
 change that breaks readers raises it, and the agent then publishes the new
-version only. A reader skips a `v` it does not support. Kinds 4360 and
+version only. A reader skips a `v` it does not support. Version 2 replaced version 1,
+which published whole-home snapshots, split across `part` rumors; version 1 events are skipped. Kinds 4360 and
 4361 do not change between versions.
 
 ## Example
 
-A snapshot rumor, before sealing (ids and keys shortened):
+A Device Report rumor, before sealing (ids and keys shortened):
 
 ```json
 {
   "kind": 4360,
   "pubkey": "6f1c…agent",
   "created_at": 1798500000,
-  "tags": [["v", "1"], ["part", "1", "1"], ["wake", "9b2e…"]],
+  "tags": [["v", "2"], ["wake", "9b2e…"]],
   "content": "<the JSON below, as a string>",
   "id": "c41d…"
 }
@@ -402,8 +413,7 @@ A snapshot rumor, before sealing (ids and keys shortened):
 
 ```json
 {
-  "v": 1,
-  "snapshot_id": "d2ef82e2-345a-4b30-936b-4d558a6e4659",
+  "v": 2,
   "taken_at": "2026-12-28T23:20:00Z",
   "home": {"id": "4c7e2a91-6b3d-4f58-a0e2-9d1b5c8f3e60", "name": "Farmhouse"},
   "owners": ["694a5d44e800667c50b55e6df32cccebf8c336683bc112608067db26feb4f63c"],
@@ -411,46 +421,28 @@ A snapshot rumor, before sealing (ids and keys shortened):
   "agent": {"version": "0.1.0", "platform": "macCatalyst"},
   "home_location": {"lat": 44.3, "lon": -72.6, "precision": "city", "place": "Montpelier, VT", "at": "2026-12-28T22:21:07Z"},
   "agent_location": {"lat": 44.3, "lon": -72.6, "precision": "city", "place": "Montpelier, VT", "at": "2026-12-28T22:21:07Z"},
-  "devices": [
-    {
-      "device_id": "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc",
-      "accessory": "Mudroom Sensor",
-      "room": "Mudroom",
-      "manufacturer": "Eve Systems",
-      "model": "Eve Room",
-      "category": "00000004-0000-1000-8000-0026BB765291",
-      "reachable": true,
-      "battery": {"level": 82, "low": false, "charging": null},
-      "readings": [
-        {"service": "Temperature", "service_type": "0000008A-0000-1000-8000-0026BB765291",
-         "characteristic_type": "00000011-0000-1000-8000-0026BB765291", "name": "Current Temperature",
-         "value": 18.4, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
-        {"service": "Humidity", "service_type": "00000082-0000-1000-8000-0026BB765291",
-         "characteristic_type": "00000010-0000-1000-8000-0026BB765291", "name": "Current Relative Humidity",
-         "value": 41, "format": "float", "unit": "%", "observed_at": "2026-12-28T23:19:41Z"}
-      ]
-    },
-    {
-      "device_id": "147663f1-9fd0-540c-8600-db34fc9710be",
-      "accessory": "Barn Door",
-      "room": "Barn",
-      "manufacturer": "Aqara",
-      "model": "P2 Door and Window Sensor",
-      "category": "0000000A-0000-1000-8000-0026BB765291",
-      "reachable": false,
-      "battery": {"level": 9, "low": true, "charging": null},
-      "readings": [
-        {"service": "Barn Door", "service_type": "00000080-0000-1000-8000-0026BB765291",
-         "characteristic_type": "0000006A-0000-1000-8000-0026BB765291", "name": "Contact Sensor State",
-         "value": 1, "format": "uint8", "unit": null, "observed_at": "2026-12-28T21:02:13Z"}
-      ]
-    }
-  ]
+  "device": {
+    "device_id": "850dcdf3-cee8-5ca6-bc33-8c85c0e720dc",
+    "accessory": "Mudroom Sensor",
+    "room": "Mudroom",
+    "manufacturer": "Eve Systems",
+    "model": "Eve Room",
+    "category": "00000004-0000-1000-8000-0026BB765291",
+    "reachable": true,
+    "battery": {"level": 82, "low": false, "charging": null},
+    "readings": [
+      {"service": "Temperature", "service_type": "0000008A-0000-1000-8000-0026BB765291",
+       "characteristic_type": "00000011-0000-1000-8000-0026BB765291", "name": "Current Temperature",
+       "value": 18.4, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
+      {"service": "Humidity", "service_type": "00000082-0000-1000-8000-0026BB765291",
+       "characteristic_type": "00000010-0000-1000-8000-0026BB765291", "name": "Current Relative Humidity",
+       "value": 41, "format": "float", "unit": "%", "observed_at": "2026-12-28T23:19:41Z"}
+    ]
+  }
 }
 ```
 
-The two device ids are `uuid5(fea8924a-…, "homekit:3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")`
-and `uuid5(fea8924a-…, "homekit:a1c4e9d2-5f37-4b18-8e6a-2c9b7d0f4e13")`.
+The device id is `uuid5(fea8924a-…, "homekit:3f2a6c1e-8b4d-4e7a-9c55-1d2e0f6a7b81")`.
 
 On the relays, each reader receives its own wrap:
 

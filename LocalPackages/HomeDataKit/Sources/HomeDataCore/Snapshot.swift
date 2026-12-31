@@ -1,13 +1,12 @@
 import Foundation
 
-/// The content of a kind 4360 rumor (SPEC.md, "Snapshot").
+/// One read of the home, before it is published as one Device Report per device (SPEC.md, "Device Report").
 ///
 /// Optional fields encode as JSON `null` rather than being left out, because
 /// the spec types them `… | null`. The one exception is `agent_location`,
 /// which is absent when the owner does not share it.
 public struct Snapshot: Codable, Equatable, Sendable {
     public var v: Int
-    public var snapshotID: String
     public var takenAt: Date
     public var home: HomeRef
     /// Hex pubkeys of the home's owners, at least one. Readers that serve
@@ -25,11 +24,10 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var homeLocation: AgentLocation?
     public var devices: [Device]
 
-    public init(snapshotID: String = UUID().uuidString.lowercased(), takenAt: Date, home: HomeRef, owners: [String],
+    public init(takenAt: Date, home: HomeRef, owners: [String],
                 readers: [String] = [], agent: AgentInfo, agentLocation: AgentLocation? = nil,
                 homeLocation: AgentLocation? = nil, devices: [Device]) {
         self.v = HomeDataSpec.version
-        self.snapshotID = snapshotID
         self.takenAt = takenAt
         self.home = home
         self.owners = owners
@@ -42,7 +40,6 @@ public struct Snapshot: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case v, home, owners, readers, agent, devices
-        case snapshotID = "snapshot_id"
         case takenAt = "taken_at"
         case agentLocation = "agent_location"
         case homeLocation = "home_location"
@@ -230,21 +227,5 @@ public enum ReadingValue: Codable, Equatable, Sendable {
         case .string(let string): try c.encode(string)
         case .null: try c.encodeNil()
         }
-    }
-}
-
-/// The one JSON form of a snapshot: ISO-8601 UTC times with a `Z`.
-public enum SnapshotJSON {
-    public static func encode(_ snapshot: Snapshot) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        return String(decoding: try encoder.encode(snapshot), as: UTF8.self)
-    }
-
-    public static func decode(_ json: String) throws -> Snapshot {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(Snapshot.self, from: Data(json.utf8))
     }
 }

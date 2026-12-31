@@ -3,7 +3,7 @@ import Foundation
 /// The constants SPEC.md fixes. Change one here only when the spec changes.
 public enum HomeDataSpec {
     /// Spec major version, sent as the rumor's `v` tag and the content's `v`.
-    public static let version = 1
+    public static let version = 2
 
     public static let snapshotKind: UInt16 = 4360
     public static let wakeKind: UInt16 = 4361
@@ -29,8 +29,8 @@ public enum HomeDataSpec {
         takenAt.addingTimeInterval(snapshotLifetime)
     }
 
-    /// A snapshot rumor's tags: `v`, `part`, then one `wake` per wake it answers.
-    public static func snapshotTags(part: Int, of count: Int, answering wakeIDs: [String]) -> [[String]] {
-        [["v", String(version)], ["part", String(part), String(count)]] + wakeIDs.map { ["wake", $0] }
+    /// A device event's tags: `v`, then one `wake` per wake it answers.
+    public static func snapshotTags(answering wakeIDs: [String]) -> [[String]] {
+        [["v", String(version)]] + wakeIDs.map { ["wake", $0] }
     }
 }

@@ -42,18 +42,18 @@ final class AgentLocationTests: XCTestCase {
     }
 
     func testSnapshotLeavesTheFieldOutWhenNotShared() throws {
-        var snapshot = try SnapshotJSON.decode(SpecExampleTests.exampleContent())
+        var snapshot = try DeviceEvents.decode(SpecExampleTests.exampleContent())
         snapshot.agentLocation = nil
-        let json = try SnapshotJSON.encode(snapshot)
+        let json = try DeviceEvents.encode(snapshot)
         XCTAssertFalse(json.contains("agent_location"), json)
-        XCTAssertNil(try SnapshotJSON.decode(json).agentLocation)
+        XCTAssertNil(try DeviceEvents.decode(json).agentLocation)
     }
 
     func testUnknownPlaceEncodesAsNull() throws {
-        var snapshot = try SnapshotJSON.decode(SpecExampleTests.exampleContent())
+        var snapshot = try DeviceEvents.decode(SpecExampleTests.exampleContent())
         snapshot.agentLocation = AgentLocation(lat: 44.3, lon: -72.6, precision: .city, place: nil, at: at)
-        let json = try SnapshotJSON.encode(snapshot)
+        let json = try DeviceEvents.encode(snapshot)
         XCTAssertTrue(json.contains(#""place":null"#), json)
-        XCTAssertEqual(try SnapshotJSON.decode(json).agentLocation, snapshot.agentLocation)
+        XCTAssertEqual(try DeviceEvents.decode(json).agentLocation, snapshot.agentLocation)
     }
 }
