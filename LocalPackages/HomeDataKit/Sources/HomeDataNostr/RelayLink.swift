@@ -14,10 +14,17 @@ public final class RelayLink {
         await client.connect()
     }
 
-    public func publish(_ events: [Event]) async throws {
+    /// Publishes the events and returns, for each relay that did not take the
+    /// latest one, why: a relay can be connected and still refuse an event,
+    /// for example "blocked: pubkey not allowed".
+    @discardableResult
+    public func publish(_ events: [Event]) async throws -> [String: String] {
+        var refused: [String: String] = [:]
         for event in events {
-            _ = try await client.sendEvent(event: event)
+            let output = try await client.sendEvent(event: event)
+            refused = Dictionary(output.failed.map { ($0.key.description, $0.value) }, uniquingKeysWith: { _, last in last })
         }
+        return refused
     }
 
     /// Gift wraps addressed to `agent`, as relays deliver them. Wraps carry
@@ -44,11 +51,15 @@ public final class RelayLink {
         }
     }
 
-    /// Whether each relay is connected now, for the dashboard.
+    /// Whether each relay is connected now, for the dashboard. A relay that
+    /// is not connected is asked to connect again, in case its own retries
+    /// stopped.
     public func health() async -> [RelayHealth] {
         var health: [RelayHealth] = []
         for (_, relay) in await client.relays() {
-            health.append(RelayHealth(url: relay.url().description, connected: relay.status() == .connected))
+            let connected = relay.status() == .connected
+            if !connected { relay.connect() }
+            health.append(RelayHealth(url: relay.url().description, connected: connected))
         }
         return health.sorted { $0.url < $1.url }
     }
@@ -62,10 +73,13 @@ public final class RelayLink {
 public struct RelayHealth: Equatable, Sendable, Identifiable {
     public var url: String
     public var connected: Bool
+    /// Why the relay refused the latest event sent to it, if it did.
+    public var refused: String?
     public var id: String { url }
 
-    public init(url: String, connected: Bool) {
+    public init(url: String, connected: Bool, refused: String? = nil) {
         self.url = url
         self.connected = connected
+        self.refused = refused
     }
 }

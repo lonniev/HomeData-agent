@@ -16,6 +16,10 @@ final class Agent {
     /// so the dashboard can show and toggle them.
     private(set) var devices: [PlacedDevice] = []
     private(set) var relays: [RelayHealth] = []
+    /// Whether the domain lists the agent's NIP-05 for this agent's key; nil until checked or when none is set.
+    private(set) var nip05Check: Nip05Check?
+    /// Why each relay refused the latest event sent to it.
+    private var refused: [String: String] = [:]
     /// How the last snapshot's HomeKit reads went.
     private(set) var reads: ReadTally?
     private(set) var problem: String?
@@ -57,6 +61,7 @@ final class Agent {
                 publishProfile()
             } else if settings.agentNip05 != oldValue.agentNip05 {
                 publishProfile()
+                checkNip05()
             }
             if settings.keepMacAwake != oldValue.keepMacAwake, isPublisher { restart() }
         }
@@ -110,6 +115,7 @@ final class Agent {
         cloud.onExternalChange = { [weak self] in self?.adoptCloud() }
         locator.onFix = { [weak self] in self?.saveFix() }
         publishProfile()
+        checkNip05()
         Task { adoptCloud() }
     }
 
@@ -272,7 +278,54 @@ final class Agent {
 
     /// Reads each relay's connection state for the dashboard.
     func refreshRelays() async {
-        relays = await link?.health() ?? settings.relays.map { RelayHealth(url: $0, connected: false) }
+        let health = await link?.health() ?? settings.relays.map { RelayHealth(url: $0, connected: false) }
+        relays = health.map { relay in
+            var relay = relay
+            relay.refused = refused.first { Self.sameRelay($0.key, relay.url) }?.value
+            return relay
+        }
+        if nip05CheckedAt.map({ Date().timeIntervalSince($0) > 600 }) ?? true { checkNip05() }
+    }
+
+    private var nip05CheckedAt: Date?
+    private var nip05Task: Task<Void, Never>?
+
+    /// Asks the NIP-05 domain whether the agent's configured name lists this
+    /// agent's key. Reads only; the app never registers or changes a name.
+    private func checkNip05() {
+        nip05Task?.cancel()
+        guard let identifier = Nip05Identifier.parse(settings.agentNip05), let url = identifier.url, let keys else {
+            nip05Check = nil
+            return
+        }
+        nip05CheckedAt = Date()
+        let hex = keys.publicKey().toHex()
+        nip05Task = Task {
+            let result: Nip05Check
+            do {
+                result = Nip05Check.check(identifier: identifier, hex: hex, document: try await KeyResolver.urlSessionFetch(url))
+            } catch {
+                result = .unreachable
+            }
+            if !Task.isCancelled { nip05Check = result }
+        }
+    }
+
+    /// Records which relays refused the agent's own kind 0 or kind 10002.
+    /// Device Reports are signed by one-time keys, so their result says
+    /// nothing about whether a relay accepts this agent's own events.
+    private func note(_ refusedNow: [String: String]) {
+        refused = refusedNow
+    }
+
+    /// Relay URLs may differ by a trailing slash or case.
+    private static func sameRelay(_ a: String, _ b: String) -> Bool {
+        func norm(_ url: String) -> String {
+            var url = url.lowercased()
+            while url.hasSuffix("/") { url.removeLast() }
+            return url
+        }
+        return norm(a) == norm(b)
     }
 
     private var readerKeys: [PublicKey] { Self.keys(settings.readers) }
@@ -291,7 +344,7 @@ final class Agent {
         profileTask = Task {
             guard let link = try? await RelayLink(relays: relays) else { return }
             if !Task.isCancelled, let profile = try? HomeDataEvents.profile(nip05: nip05, agent: keys) {
-                try? await link.publish([profile])
+                if let refusedNow = try? await link.publish([profile]) { note(refusedNow) }
             }
             await link.close()
         }
@@ -350,7 +403,7 @@ final class Agent {
             let link = try await RelayLink(relays: settings.relays)
             ownLink = link
             self.link = link
-            try await link.publish([HomeDataEvents.relayList(settings.relays, agent: keys)])
+            note(try await link.publish([HomeDataEvents.relayList(settings.relays, agent: keys)]))
             let wraps = try await link.giftWraps(to: keys.publicKey())
             listener = Task { for await wrap in wraps { receive(wrap, keys) } }
             while true {

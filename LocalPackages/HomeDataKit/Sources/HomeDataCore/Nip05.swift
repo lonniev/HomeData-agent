@@ -137,3 +137,31 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
         nil
     }
 }
+
+/// Whether the agent's configured NIP-05 names this agent's key. The app only
+/// stores what the owner typed and publishes it in kind 0; the domain decides
+/// which key the name belongs to, so a name can point at another key, for
+/// example another device's.
+public enum Nip05Check: Equatable, Sendable {
+    /// The domain lists this name for this key.
+    case verified
+    /// The domain lists this name for a different key.
+    case otherKey
+    /// The domain lists no such name.
+    case unlisted
+    /// The domain could not be reached or did not answer with NIP-05 JSON.
+    case unreachable
+
+    /// Checks the identifier against the NIP-05 document the domain served.
+    public static func check(identifier: Nip05Identifier, hex: String, document: Data) -> Nip05Check {
+        guard let doc = try? JSONDecoder().decode(Names.self, from: document) else { return .unreachable }
+        guard let listed = doc.names.first(where: { $0.key.lowercased() == identifier.name })?.value.lowercased() else {
+            return .unlisted
+        }
+        return listed == hex.lowercased() ? .verified : .otherKey
+    }
+
+    private struct Names: Decodable {
+        let names: [String: String]
+    }
+}
