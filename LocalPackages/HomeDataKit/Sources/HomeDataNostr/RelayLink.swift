@@ -22,7 +22,12 @@ public final class RelayLink {
         var refused: [String: String] = [:]
         for event in events {
             let output = try await client.sendEvent(event: event)
-            refused = Dictionary(output.failed.map { ($0.key.description, $0.value) }, uniquingKeysWith: { _, last in last })
+            // NIP-01: "duplicate:" means the relay already stores the event.
+            refused = Dictionary(
+                output.failed.filter { !$0.value.hasPrefix("duplicate:") }
+                    .map { ($0.key.description, $0.value) },
+                uniquingKeysWith: { _, last in last }
+            )
         }
         return refused
     }
