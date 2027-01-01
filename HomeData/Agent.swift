@@ -102,6 +102,8 @@ final class Agent {
     private var profileTask: Task<Void, Never>?
     private var pendingWakes: [String] = []
     private var publishing = false
+    /// What each device was last reported as, so only changes go out.
+    private var ledger = ReportLedger()
 
     private static let resolver = KeyResolver { text in
         try? PublicKey.parse(publicKey: text).toHex()
@@ -439,6 +441,7 @@ final class Agent {
             let link = try await RelayLink(relays: settings.relays)
             ownLink = link
             self.link = link
+            ledger = ReportLedger()
             note(try await link.publish([HomeDataEvents.relayList(settings.relays, agent: keys)]))
             let wraps = try await link.giftWraps(to: keys.publicKey())
             listener = Task { for await wrap in wraps { receive(wrap, keys) } }
@@ -477,6 +480,15 @@ final class Agent {
     }
     #endif
 
+    private func includes(_ placed: PlacedDevice) -> Bool {
+        settings.selection.includes(deviceID: placed.device.deviceID, roomID: placed.roomID)
+    }
+
+    /// No relay took `report`, so its device goes out again next cycle.
+    private func forget(_ report: Snapshot) {
+        for device in report.devices { ledger.forget(device.deviceID) }
+    }
+
     private func receive(_ wrap: Event, _ keys: Keys) {
         let allowlist = Set(readerKeys.map { $0.toHex() })
         guard let wake = HomeDataEvents.wake(in: wrap, agent: keys),
@@ -485,8 +497,9 @@ final class Agent {
         Task { await publish(keys) }
     }
 
-    /// One cycle at a time. Each device's report goes out on its own as soon
-    /// as that device is ready, alongside the others. Wakes that arrive while
+    /// One cycle at a time. A device that changed since its last report goes
+    /// out on its own as soon as it is ready, alongside the others, and the
+    /// device reported longest ago goes out again at the end. Wakes that arrive while
     /// devices are being read are answered by the reports still to go out and,
     /// for devices already reported, by the next cycle; wakes that arrive while
     /// reports are being sent get the next cycle.
@@ -519,14 +532,8 @@ final class Agent {
             var sends: [Task<[String: String?], Never>] = []
             /// The wakes every report sent so far answers.
             var answeredByAll: Set<String>?
-            guard let (_, placed) = await home.snapshot(of: currentHome, owners: owners,
-                                                        readers: readers.map { $0.toHex() },
-                                                        deviceReady: { report, ready in
-                guard self.settings.selection.includes(deviceID: ready.device.deviceID, roomID: ready.roomID) else { return }
-                var report = report
-                report.homeLocation = location
-                report.agentLocation = location
-                let wakes = answering + self.pendingWakes
+            func send(_ report: Snapshot) {
+                let wakes = answering + pendingWakes
                 if let answered = answeredByAll {
                     answeredByAll = answered.intersection(wakes)
                 } else {
@@ -536,17 +543,34 @@ final class Agent {
                     do {
                         let replies = try await link.publish(HomeDataEvents.snapshotWraps(report, answering: wakes,
                                                                                           readers: readers, agent: keys))
+                        if !replies.values.contains(where: { $0 == nil }) { self.forget(report) }
                         self.lastPublished = report.takenAt
                         self.problem = nil
                         return replies
                     } catch {
+                        self.forget(report)
                         self.problem = "Publishing: \(error)"
                         return [:]
                     }
                 })
+            }
+            let start = Date()
+            guard let (whole, placed) = await home.snapshot(of: currentHome, owners: owners,
+                                                            readers: readers.map { $0.toHex() },
+                                                            deviceReady: { report, ready in
+                guard self.includes(ready) else { return }
+                var report = report
+                report.homeLocation = location
+                report.agentLocation = location
+                if let changed = self.ledger.changed(report) { send(changed) }
             })
             else { return }
             show(placed)
+            var included = whole
+            included.homeLocation = location
+            included.agentLocation = location
+            included.devices = placed.filter(includes).map(\.device)
+            for report in ledger.due(in: included, before: start) { send(report) }
             var batches: [String: RelayBatch] = [:]
             for send in sends {
                 for (relay, refusal) in await send.value { batches[relay, default: RelayBatch()].add(refusal: refusal) }

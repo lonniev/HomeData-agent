@@ -108,11 +108,12 @@ Readers send wakes to the same relays.
 ## Device Report (kind 4360)
 
 Every 5 minutes (configurable in the app), and once for each wake, the
-agent publishes one Device Report per included device that answered (see
-Reads). Each device's report goes out on its own, as soon as that device
-is ready, concurrently with the others: no report waits for another device
-to answer or to be published. A Device Report is
-one device as the agent saw it at `taken_at`, not a delta. Each report is
+agent reads the home and publishes a Device Report for each included device
+that changed (see What is reported). Each device's report goes out on its own,
+as soon as that device is ready, concurrently with the others: no report waits
+for another device to answer or to be published. A Device Report is one whole
+device as the agent saw it at `taken_at`; a reading that changed also says what
+it was before, so a lost report never makes a later one wrong. Each report is
 independent: it names its home in `home`, and readers use `home.id` to
 correlate reports to a home. Nothing groups a publish's reports into a set,
 and a reader never waits for, or reassembles, a full set.
@@ -127,6 +128,21 @@ and a reader never waits for, or reassembles, a full set.
 Each device is published as its own rumor, so every report stays small
 enough for any relay to keep and any reader to return. A home with no
 included devices publishes nothing: there is no device to report.
+
+### What is reported
+
+- The first time the agent sees a device after it starts, it reports it, even
+  with no readings: that announces the device.
+- After that, a device is reported when a value, its battery, its reachability
+  or its name or room changes. A read that did not answer is not a change: the
+  report carries the last reported value with its own `observed_at`.
+- Each publish also repeats the one device reported longest ago, changed or
+  not, and any not reported for 12 hours. So a live agent is heard from every
+  publish, a lost report heals, and no device outlasts its wraps' expiry.
+- A new owner, reader, home name or location is sent with every device.
+- A report that no relay took is sent again at the next publish.
+
+The agent keeps what it last reported in memory only.
 
 ### Content
 
@@ -175,6 +191,7 @@ appears without an app update.
 | `characteristic_type` | string | `HMCharacteristic.characteristicType` (HAP UUID); readers map it to a meaning |
 | `name` | string | `localizedDescription`, for people only; never a key |
 | `value` | number \| bool \| string \| null | the value HomeKit gave for this report; discrete states (contact, occupancy, lock state…) are their HAP integer |
+| `previous` | number \| bool \| string, optional | the value last reported, when this report changes it; the difference is the reader's to work out. Absent otherwise |
 | `format` | string | `HMCharacteristicMetadata.format` (`bool`, `uint8`, `float`, `string`…) |
 | `unit` | string \| null | from the metadata: `°C`, `°F`, `%`, `deg`, `lx`, `s`, `µg/m³`, `ppm`; `null` when unitless |
 | `observed_at` | time | when this value arrived from HomeKit: a read's answer or a notified change (see Reads) |
@@ -228,10 +245,8 @@ wake answers therefore never wait longer than that on HomeKit.
 
 Each accessory is ready as soon as all of its reads have finished, or at
 the 10-second deadline with whatever it answered by then. When an included
-accessory is ready and at least one of its values is current, its Device
-Report is published right away, without waiting for the other accessories.
-An accessory none of whose values is current is not reported that cycle;
-readers keep its newest earlier report.
+accessory is ready and something changed, its Device Report is published
+right away, without waiting for the other accessories.
 
 Reads alone are not enough. HomeKit refuses reads from an app in the
 background (`HMError` 80), and sleepy battery sensors often miss the
@@ -248,8 +263,7 @@ arriving in the background once turned on.
 - Anything else is left out of `readings`: a value HomeKit never delivered,
   or one that arrived longer ago with nothing keeping it current.
 - `battery` is `null` when none of the Battery service's values is current.
-- An accessory none of whose values is current is shown in the app as
-  unreachable, and is not reported that cycle.
+- An accessory none of whose values is current is unreachable.
 - The app shows how the last publish's reads went (answered, refused by
   HomeKit error code, late, values published) so a homeowner can see why a
   reading is missing.
@@ -361,8 +375,8 @@ The agent accepts a wake only when:
 3. the rumor's kind is 4361 and its `created_at` is within the last 60 seconds.
 
 Anything else is dropped without a reply. For accepted wakes the agent
-publishes one fresh Device Report per included device that answered to
-every reader, tagged `wake` with the ids of all the wakes it answers. A
+reads the home and publishes as above, at least one report, to every
+reader, tagged `wake` with the ids of all the wakes it answers. A
 wake that arrives while devices are being read is answered by the reports
 still to go out; a device already reported by then, or a wake that arrives
 while reports are being sent, is answered by one more cycle.
@@ -394,7 +408,8 @@ subscription.
   and `room`), the newest report by `taken_at`. It returns at once. There
   is nothing to reassemble and no completeness to check. A device whose
   newest report did not arrive shows its last known reading from an earlier
-  held report, or is absent.
+  held report, or is absent. An unchanged device's newest report may be up
+  to 12 hours old while the home is live, so a reader looks back at least a day.
 - Device Reports that carry the same `home.id` are one home, even when several
   agents published them, as after a change of publisher. Different
   `home.id` values stay separate, even from one agent. A report with no `home.id` is grouped by the agent npub.
@@ -445,7 +460,7 @@ A Device Report rumor, before sealing (ids and keys shortened):
     "readings": [
       {"service": "Temperature", "service_type": "0000008A-0000-1000-8000-0026BB765291",
        "characteristic_type": "00000011-0000-1000-8000-0026BB765291", "name": "Current Temperature",
-       "value": 18.4, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
+       "value": 18.4, "previous": 17.9, "format": "float", "unit": "°C", "observed_at": "2026-12-28T23:19:41Z"},
       {"service": "Humidity", "service_type": "00000082-0000-1000-8000-0026BB765291",
        "characteristic_type": "00000010-0000-1000-8000-0026BB765291", "name": "Current Relative Humidity",
        "value": 41, "format": "float", "unit": "%", "observed_at": "2026-12-28T23:19:41Z"}

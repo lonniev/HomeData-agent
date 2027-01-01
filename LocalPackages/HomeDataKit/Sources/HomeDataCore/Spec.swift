@@ -21,6 +21,9 @@ public enum HomeDataSpec {
     /// longer ago, with HomeKit not notifying its changes, is left out
     /// (SPEC.md, "Reads").
     public static let readingFreshness: TimeInterval = 15 * 60
+    /// A device is reported at least this often, changed or not (SPEC.md,
+    /// "What is reported").
+    public static let reannounceAfter: TimeInterval = 12 * 60 * 60
     /// The app's publish interval until the owner changes it.
     public static let defaultPublishInterval: TimeInterval = 5 * 60
 

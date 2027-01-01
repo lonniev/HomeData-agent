@@ -53,8 +53,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
 
     /// Reads every readable characteristic at once and calls `deviceReady` for
     /// each accessory as soon as all of its reads have finished, or at the read
-    /// deadline with whatever it answered by then (SPEC.md, "Reads"). An
-    /// accessory none of whose values is current is not reported. A flaky
+    /// deadline with whatever it answered by then (SPEC.md, "Reads"). A flaky
     /// accessory never holds up another device's report, the publish timer or
     /// a wake past the deadline.
     /// Returns the home's snapshot, with every device for the dashboard, once
@@ -72,9 +71,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         let tally = await read(home) { accessory in
             let now = Date()
             let placed = self.placed(accessory, at: now)
-            let device = placed.device
-            guard device.reachable || !device.readings.isEmpty || device.battery != nil else { return }
-            deviceReady(envelope(at: now, devices: [device]), placed)
+            deviceReady(envelope(at: now, devices: [placed.device]), placed)
         }
         let now = Date()
         let placed = placedDevices(of: home, at: now)
