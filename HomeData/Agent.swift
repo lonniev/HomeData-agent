@@ -22,6 +22,11 @@ final class Agent {
     private var refused: [String: String] = [:]
     /// How the last snapshot's HomeKit reads went.
     private(set) var reads: ReadTally?
+    /// What each relay said about the recent batches of Device Reports, by
+    /// relay URL. Like `deviceLogs`, kept in memory only and never published.
+    private var relayLogs: [String: ActivityLog<RelayBatch>] = [:]
+    /// What recently happened to each device, by device id.
+    private(set) var deviceLogs: [String: ActivityLog<DeviceActivity>] = [:]
     private(set) var problem: String?
     /// The Home being published, with its HomeData id; `nil` when none is visible.
     private(set) var currentHome: HomeRef?
@@ -266,14 +271,46 @@ final class Agent {
         await home.identity(of: deviceID)
     }
 
-    /// The homeowner's local On/Off toggle. Publishes nothing.
+    /// The homeowner's local On/Off toggle, timed for the device's log. Publishes nothing.
     func setPower(_ on: Bool, of deviceID: String) async throws(ControlFailure) -> Bool? {
-        try await home.setPower(on, of: deviceID)
+        let start = ContinuousClock.now
+        func elapsed() -> TimeInterval { (ContinuousClock.now - start) / .seconds(1) }
+        do throws(ControlFailure) {
+            let result = try await home.setPower(on, of: deviceID)
+            log(.switched(on: on, reported: result.state, accepted: result.accepted / .seconds(1), total: elapsed()),
+                deviceID)
+            return result.state
+        } catch {
+            log(.switchFailed(on: on, reason: error.message, after: elapsed()), deviceID)
+            throw error
+        }
     }
 
     /// The homeowner's local Identify button. Publishes nothing.
     func identify(_ deviceID: String) async throws(ControlFailure) {
-        try await home.identify(deviceID)
+        do throws(ControlFailure) {
+            try await home.identify(deviceID)
+            log(.identified, deviceID)
+        } catch {
+            log(.identifyFailed(reason: error.message), deviceID)
+            throw error
+        }
+    }
+
+    private func log(_ event: DeviceActivity, _ deviceID: String) {
+        deviceLogs[deviceID, default: ActivityLog()].record(event, at: Date())
+    }
+
+    /// Shows a finished snapshot's devices and logs the reads that failed.
+    private func show(_ placed: [PlacedDevice]) {
+        devices = placed
+        reads = home.lastReads
+        for (deviceID, problem) in home.lastReadProblems { log(.readProblem(problem), deviceID) }
+    }
+
+    /// What a relay said about the recent batches of Device Reports.
+    func relayLog(_ url: String) -> ActivityLog<RelayBatch>? {
+        relayLogs.first { Self.sameRelay($0.key, url) }?.value
     }
 
     /// Reads each relay's connection state for the dashboard.
@@ -314,8 +351,8 @@ final class Agent {
     /// Records which relays refused the agent's own kind 0 or kind 10002.
     /// Device Reports are signed by one-time keys, so their result says
     /// nothing about whether a relay accepts this agent's own events.
-    private func note(_ refusedNow: [String: String]) {
-        refused = refusedNow
+    private func note(_ replies: [String: String?]) {
+        refused = replies.compactMapValues { $0 }
     }
 
     /// Relay URLs may differ by a trailing slash or case.
@@ -344,7 +381,7 @@ final class Agent {
         profileTask = Task {
             guard let link = try? await RelayLink(relays: relays) else { return }
             if !Task.isCancelled, let profile = try? HomeDataEvents.profile(nip05: nip05, agent: keys) {
-                if let refusedNow = try? await link.publish([profile]) { note(refusedNow) }
+                if let replies = try? await link.publish([profile]) { note(replies) }
             }
             await link.close()
         }
@@ -374,8 +411,7 @@ final class Agent {
         link = nil
         while true {
             if let currentHome, let (_, placed) = await home.snapshot(of: currentHome, owners: [], readers: []) {
-                devices = placed
-                reads = home.lastReads
+                show(placed)
             }
             do {
                 try await Task.sleep(for: .seconds(settings.publishInterval))
@@ -421,6 +457,7 @@ final class Agent {
             problem = "Relays: \(error)"
         }
         listener?.cancel()
+        if link === ownLink { link = nil }
         await ownLink?.close()
         if handingOver { restart() }
     }
@@ -468,8 +505,7 @@ final class Agent {
             guard !readers.isEmpty else {
                 problem = "Add a reader before anything is published."
                 if let currentHome, let (_, placed) = await home.snapshot(of: currentHome, owners: owners, readers: []) {
-                    devices = placed
-                    reads = home.lastReads
+                    show(placed)
                 }
                 return
             }
@@ -479,7 +515,8 @@ final class Agent {
             loadHomeLocation()
             captureHomeLocationIfUnset()
             let location = HomeLocationSync.payload(homeLocation, precision: settings.locationPrecision)
-            var sends: [Task<Void, Never>] = []
+            /// Each report's replies, by relay.
+            var sends: [Task<[String: String?], Never>] = []
             /// The wakes every report sent so far answers.
             var answeredByAll: Set<String>?
             guard let (_, placed) = await home.snapshot(of: currentHome, owners: owners,
@@ -497,19 +534,28 @@ final class Agent {
                 }
                 sends.append(Task {
                     do {
-                        try await link.publish(HomeDataEvents.snapshotWraps(report, answering: wakes,
-                                                                             readers: readers, agent: keys))
+                        let replies = try await link.publish(HomeDataEvents.snapshotWraps(report, answering: wakes,
+                                                                                          readers: readers, agent: keys))
                         self.lastPublished = report.takenAt
                         self.problem = nil
+                        return replies
                     } catch {
                         self.problem = "Publishing: \(error)"
+                        return [:]
                     }
                 })
             })
             else { return }
-            devices = placed
-            reads = home.lastReads
-            for send in sends { await send.value }
+            show(placed)
+            var batches: [String: RelayBatch] = [:]
+            for send in sends {
+                for (relay, refusal) in await send.value { batches[relay, default: RelayBatch()].add(refusal: refusal) }
+            }
+            // A link closed under the batch says nothing about its relays.
+            if self.link === link {
+                let now = Date()
+                for (relay, batch) in batches { relayLogs[relay, default: ActivityLog()].record(batch, at: now) }
+            }
             // A wake that some report did not answer, because that device was
             // already reported when it arrived, is answered by another cycle.
             if let answered = answeredByAll {

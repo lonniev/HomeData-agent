@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D3A1C0DE0000000000000A03 /* ActivityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1C0DE0000000000000B03 /* ActivityViews.swift */; };
 		D3A1C0DE0000000000000A02 /* DeviceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1C0DE0000000000000B02 /* DeviceDetailView.swift */; };
 		D3A1C0DE0000000000000A01 /* HomeControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A1C0DE0000000000000B01 /* HomeControl.swift */; };
 		29F2E9DAC4DBCCB9B8952AAB /* HomeReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56177638B5C897CA6D79AC9C /* HomeReader.swift */; };
@@ -22,6 +23,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		D3A1C0DE0000000000000B03 /* ActivityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityViews.swift; sourceTree = "<group>"; };
 		D3A1C0DE0000000000000B02 /* DeviceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDetailView.swift; sourceTree = "<group>"; };
 		D3A1C0DE0000000000000B01 /* HomeControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeControl.swift; sourceTree = "<group>"; };
 		007B9E9F6751459FF2FE6086 /* Agent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Agent.swift; sourceTree = "<group>"; };
@@ -70,6 +72,7 @@
 		5B16FEBCA364C7731C148901 /* HomeData */ = {
 			isa = PBXGroup;
 			children = (
+				D3A1C0DE0000000000000B03 /* ActivityViews.swift */,
 				007B9E9F6751459FF2FE6086 /* Agent.swift */,
 				43FC512ECEF4EC8D09B980FE /* Assets.xcassets */,
 				905D14EA557BF44FC635FAB9 /* ContentView.swift */,
@@ -170,6 +173,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D3A1C0DE0000000000000A03 /* ActivityViews.swift in Sources */,
 				3A69B242619F40E7D4B94566 /* Agent.swift in Sources */,
 				7F76E44A03DF3DAD403AC3B7 /* ContentView.swift in Sources */,
 				588A670ACFE0C583E7FEEF05 /* HomeDataApp.swift in Sources */,
