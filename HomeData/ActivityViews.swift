@@ -30,8 +30,9 @@ struct ActivityRow<Event: ActivityEvent>: View {
 /// One relay's connection and what it said about the recent batches of reports.
 struct RelayDetailView: View {
     @Environment(Agent.self) private var agent
-    @Environment(\.dismiss) private var dismiss
     let url: String
+    /// Clears what presented this sheet. `dismiss` often did nothing here.
+    let close: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -58,7 +59,7 @@ struct RelayDetailView: View {
             .navigationTitle(StatusStrip.host(url))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
             }
         }
     }
