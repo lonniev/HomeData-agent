@@ -15,6 +15,7 @@ struct DeviceDetailView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var identifySent = false
+    @State private var showingAllActivity = false
 
     private var deviceID: String { placed.device.deviceID }
     private var excludedAlone: Bool { agent.settings.selection.excludedDevices.contains(deviceID) }
@@ -31,6 +32,7 @@ struct DeviceDetailView: View {
                         networkSection(identity)
                         controlsSection(identity)
                         publishSection
+                        activitySection
                     }
                 } else if missing {
                     ContentUnavailableView("Device not found", systemImage: "questionmark.circle",
@@ -118,6 +120,23 @@ struct DeviceDetailView: View {
             .disabled(excludedByRoom)
         } footer: {
             if excludedByRoom { Text("Excluded with its room.") }
+        }
+    }
+
+    private var activitySection: some View {
+        Section {
+            let entries = agent.deviceLogs[deviceID]?.entries ?? []
+            if entries.isEmpty {
+                Text("Nothing yet.").foregroundStyle(.secondary)
+            }
+            ForEach(showingAllActivity ? entries : Array(entries.prefix(5))) { ActivityRow(entry: $0) }
+            if entries.count > 5 && !showingAllActivity {
+                Button("Show all") { showingAllActivity = true }
+            }
+        } header: {
+            Text("Activity")
+        } footer: {
+            Text("Times only changes made in this app. Kept on this device until the app restarts.")
         }
     }
 

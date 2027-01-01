@@ -15,6 +15,8 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     private var dashboardRefreshScheduled = false
     /// How the last snapshot's reads went, for the dashboard.
     private(set) var lastReads: ReadTally?
+    /// The devices whose reads did not all answer in the last snapshot, by device id.
+    private(set) var lastReadProblems: [String: ReadProblem] = [:]
 
     private let manager = HMHomeManager()
     /// When each characteristic's value last arrived, from reads and notifications.
@@ -142,6 +144,16 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             reads += readable.map { ($0, accessory.uniqueIdentifier) }
         }
         let accessories = Dictionary(home.accessories.map { ($0.uniqueIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+        let asked = pending
+        var refusedBy: [UUID: [Int: Int]] = [:]
+        defer {
+            lastReadProblems = [:]
+            // Reads given up because the cycle was cancelled are not late.
+            for (id, count) in asked where !Task.isCancelled {
+                lastReadProblems[DeviceID.forAccessory(id)] =
+                    ReadProblem(asked: count, late: max(0, pending[id] ?? 0), refused: refusedBy[id] ?? [:])
+            }
+        }
         var reported = Set<UUID>()
         func report(_ id: UUID) {
             guard reported.insert(id).inserted, let accessory = accessories[id] else { return }
@@ -182,6 +194,7 @@ final class HomeReader: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
                 outstanding -= 1
                 if let refusal {
                     refused[refusal, default: 0] += 1
+                    refusedBy[accessory, default: [:]][refusal, default: 0] += 1
                 } else {
                     answered += 1
                 }

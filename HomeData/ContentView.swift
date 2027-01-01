@@ -66,8 +66,9 @@ struct Room: Identifiable {
 }
 
 /// Identity, last and next publish, and relay health in one row of tiles.
-private struct StatusStrip: View {
+struct StatusStrip: View {
     @Environment(Agent.self) private var agent
+    @State private var selectedRelay: RelayHealth?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
@@ -109,18 +110,39 @@ private struct StatusStrip: View {
             }
             StatusTile(title: "Relays", systemImage: "antenna.radiowaves.left.and.right") {
                 ForEach(agent.relays) { relay in
-                    HStack(spacing: 6) {
-                        Circle().fill(relay.connected && relay.refused == nil ? .green : .red).frame(width: 8, height: 8)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(Self.host(relay.url)).font(.caption).lineLimit(1)
-                            if let refused = relay.refused {
-                                Text(refused).font(.caption2).foregroundStyle(.red).lineLimit(2)
-                            }
-                        }
-                    }
+                    relayRow(relay)
                 }
             }
         }
+        .sheet(item: $selectedRelay) { RelayDetailView(url: $0.url) }
+    }
+
+    /// Green when the relay is connected and took the whole last batch, amber
+    /// when it did not take some of it, red when it is down or refuses the agent.
+    private func relayRow(_ relay: RelayHealth) -> some View {
+        let batch = agent.relayLog(relay.url)?.entries.first?.event
+        let short = batch.map { !$0.refused.isEmpty } ?? false
+        let color: Color = !relay.connected || relay.refused != nil ? .red : short ? .orange : .green
+        return Button {
+            selectedRelay = relay
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Self.host(relay.url)).font(.caption).lineLimit(1)
+                    if let refused = relay.refused {
+                        Text(refused).font(.caption2).foregroundStyle(.red).lineLimit(2)
+                    }
+                    if short, let batch {
+                        Text(batch.title).font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows what this relay said about recent reports")
     }
 
     static func host(_ url: String) -> String {

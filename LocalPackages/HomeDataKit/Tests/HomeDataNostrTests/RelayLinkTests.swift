@@ -26,8 +26,9 @@ final class RelayLinkTests: XCTestCase {
         do {
             let blockedURL = try RelayUrl.parse(url: urls[2]).description
             for event in events {
-                let refused = try await link.publish([event])
-                XCTAssertEqual(refused, [blockedURL: "blocked: pubkey not allowed"], "kind \(event.kind().asU16())")
+                let replies = try await link.publish([event])
+                XCTAssertEqual(replies.count, urls.count)
+                XCTAssertEqual(replies.compactMapValues { $0 }, [blockedURL: "blocked: pubkey not allowed"], "kind \(event.kind().asU16())")
             }
         } catch {
             await link.close()

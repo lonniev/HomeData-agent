@@ -6,30 +6,31 @@ import NostrSDK
 /// wraps addressed to it. It only ever talks to relays (SPEC.md, "Reader behavior").
 public final class RelayLink {
     private let client = Client()
+    private let urls: [String]
 
     public init(relays: [String]) async throws {
-        for relay in relays {
-            _ = try await client.addRelay(url: RelayUrl.parse(url: relay))
+        let parsed = try relays.map { try RelayUrl.parse(url: $0) }
+        urls = parsed.map(\.description)
+        for relay in parsed {
+            _ = try await client.addRelay(url: relay)
         }
         await client.connect()
     }
 
-    /// Publishes the events and returns, for each relay that did not take the
-    /// latest one, why: a relay can be connected and still refuse an event,
-    /// for example "blocked: pubkey not allowed".
-    @discardableResult
-    public func publish(_ events: [Event]) async throws -> [String: String] {
-        var refused: [String: String] = [:]
+    /// Publishes the events and returns what each relay said: `nil` when it
+    /// took them all, or why it did not take one of them. A relay can be
+    /// connected and still refuse an event, for example
+    /// "blocked: pubkey not allowed".
+    public func publish(_ events: [Event]) async throws -> [String: String?] {
+        var replies = Dictionary(urls.map { ($0, String?.none) }, uniquingKeysWith: { first, _ in first })
         for event in events {
             let output = try await client.sendEvent(event: event)
             // NIP-01: "duplicate:" means the relay already stores the event.
-            refused = Dictionary(
-                output.failed.filter { !$0.value.hasPrefix("duplicate:") }
-                    .map { ($0.key.description, $0.value) },
-                uniquingKeysWith: { _, last in last }
-            )
+            for (relay, reason) in output.failed where !reason.hasPrefix("duplicate:") {
+                replies.updateValue(reason, forKey: relay.description)
+            }
         }
-        return refused
+        return replies
     }
 
     /// Gift wraps addressed to `agent`, as relays deliver them. Wraps carry

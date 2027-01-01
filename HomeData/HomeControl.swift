@@ -108,16 +108,19 @@ extension HomeReader {
         )
     }
 
-    /// Switches the accessory's power characteristic and returns the state read
-    /// back afterwards, or `nil` if it could not be read back.
-    func setPower(_ on: Bool, of deviceID: String) async throws(ControlFailure) -> Bool? {
+    /// Switches the accessory's power characteristic and returns how long the
+    /// accessory took to accept that, and the state read back afterwards, or
+    /// `nil` if it could not be read back.
+    func setPower(_ on: Bool, of deviceID: String) async throws(ControlFailure) -> (state: Bool?, accepted: Duration) {
         let accessory = try reachableAccessory(deviceID)
         guard let power = powerCharacteristic(accessory) else { throw .unsupported }
+        let start = ContinuousClock.now
         try await attempt { try await power.writeValue(on) }
+        let accepted = ContinuousClock.now - start
         let read = await BoundedReads.run([power.uniqueIdentifier], deadline: HomeDataSpec.readDeadline) { @MainActor _ in
             (try? await power.readValue()) != nil ? Date() : nil
         }
-        return read[power.uniqueIdentifier] != nil ? (power.value as? NSNumber)?.boolValue : nil
+        return (read[power.uniqueIdentifier] != nil ? (power.value as? NSNumber)?.boolValue : nil, accepted)
     }
 
     /// Asks the accessory to identify itself, usually by blinking or beeping.
