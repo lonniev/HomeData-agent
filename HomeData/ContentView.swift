@@ -9,12 +9,13 @@ struct ContentView: View {
     @Environment(Agent.self) private var agent
     @State private var showingSettings = false
     @State private var selected: PlacedDevice?
+    @State private var selectedRelay: RelayHealth?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    StatusStrip()
+                    StatusStrip(selectedRelay: $selectedRelay)
                     if let problem = agent.problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout).foregroundStyle(.red)
@@ -39,6 +40,7 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(item: $selected) { DeviceDetailView(placed: $0) }
+            .sheet(item: $selectedRelay) { RelayDetailView(url: $0.url) { selectedRelay = nil } }
             .task {
                 while !Task.isCancelled {
                     await agent.refreshRelays()
@@ -68,7 +70,7 @@ struct Room: Identifiable {
 /// Identity, last and next publish, and relay health in one row of tiles.
 struct StatusStrip: View {
     @Environment(Agent.self) private var agent
-    @State private var selectedRelay: RelayHealth?
+    @Binding var selectedRelay: RelayHealth?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
@@ -114,7 +116,6 @@ struct StatusStrip: View {
                 }
             }
         }
-        .sheet(item: $selectedRelay) { RelayDetailView(url: $0.url) }
     }
 
     /// Green when the relay is connected and took the whole last batch, amber
