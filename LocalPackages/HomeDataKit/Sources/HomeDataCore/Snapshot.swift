@@ -149,6 +149,8 @@ public struct Reading: Codable, Equatable, Sendable {
     public var characteristicType: String
     public var name: String
     public var value: ReadingValue
+    /// The value last reported, when this report changes it.
+    public var previous: ReadingValue?
     public var format: String
     public var unit: String?
     public var observedAt: Date
@@ -166,7 +168,7 @@ public struct Reading: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case service, name, value, format, unit
+        case service, name, value, previous, format, unit
         case serviceType = "service_type"
         case characteristicType = "characteristic_type"
         case observedAt = "observed_at"
@@ -179,6 +181,7 @@ public struct Reading: Codable, Equatable, Sendable {
         try c.encode(characteristicType, forKey: .characteristicType)
         try c.encode(name, forKey: .name)
         try c.encode(value, forKey: .value)
+        try c.encodeIfPresent(previous, forKey: .previous)
         try c.encode(format, forKey: .format)
         try c.encode(unit, forKey: .unit)
         try c.encode(observedAt, forKey: .observedAt)
